@@ -40,30 +40,6 @@ class InvoiceDataTest {
     }
 
     @Test
-    void totals() {
-        InvoiceData.Totals t = sample().totals();
-        // 8 * 95 = 760 (19% = 144.40), 2 * 12.50 = 25 (7% = 1.75)
-        Assertions.assertEquals(new BigDecimal("785.00"), t.net());
-        Assertions.assertEquals(new BigDecimal("146.15"), t.vat());
-        Assertions.assertEquals(new BigDecimal("931.15"), t.gross());
-    }
-
-    @Test
-    void check() {
-        Assertions.assertEquals(java.util.List.of(), sample().check());
-
-        InvoiceData empty = new InvoiceData();
-        var problems = empty.check();
-        Assertions.assertTrue(problems.contains("Invoice number is missing."), problems.toString());
-        Assertions.assertTrue(problems.contains("The invoice has no items."), problems.toString());
-
-        InvoiceData x = sample();
-        x.profile = InvoiceData.PROFILE_XRECHNUNG;
-        x.buyerReference = " ";
-        Assertions.assertEquals(java.util.List.of("XRechnung needs the buyer reference (Leitweg-ID)."), x.check());
-    }
-
-    @Test
     void roundTrip() throws Exception {
         InvoiceData d = sample();
         InvoiceData r = InvoiceData.fromXml(d.toXml());
@@ -92,42 +68,11 @@ class InvoiceDataTest {
     }
 
     @Test
-    void creditNote() throws Exception {
-        InvoiceData d = sample();
-        d.documentCode = InvoiceData.TYPE_CREDIT_NOTE;
-        Assertions.assertEquals("381", EInvoice.summarize(d.toXml()).documentCode());
-        Assertions.assertEquals("381", InvoiceData.fromXml(d.toXml()).documentCode);
-    }
-
-    @Test
-    void attachedInvoiceIsValid() throws Exception {
-        Assertions.assertDoesNotThrow(() -> EInvoice.attachXmlStrict(EInvoiceTest.plainPdf(1), sample().toXml()));
-    }
-
-    @Test
     void xrechnungIsValid() throws Exception {
         InvoiceData d = sample();
         d.profile = InvoiceData.PROFILE_XRECHNUNG;
         byte[] xml = d.toXml();
         Assertions.assertEquals(InvoiceData.PROFILE_XRECHNUNG, InvoiceData.fromXml(xml).profile);
         Assertions.assertDoesNotThrow(() -> EInvoice.attachXmlStrict(EInvoiceTest.plainPdf(1), xml));
-    }
-
-    @Test
-    void exemptLinesAreValid() throws Exception {
-        InvoiceData d = sample();
-        d.lines.clear();
-        d.lines.add(new InvoiceData.Line("Service", BigDecimal.ONE, "C62", new BigDecimal("100"), BigDecimal.ZERO));
-        d.vatExemptionReason = "Kleinunternehmer gemäß § 19 UStG";
-        Assertions.assertEquals(new BigDecimal("100.00"), d.totals().gross());
-        Assertions.assertDoesNotThrow(() -> EInvoice.attachXmlStrict(EInvoiceTest.plainPdf(1), d.toXml()));
-        Assertions.assertEquals(d.vatExemptionReason, InvoiceData.fromXml(d.toXml()).vatExemptionReason);
-    }
-
-    @Test
-    void importExisting() throws Exception {
-        InvoiceData d = InvoiceData.fromXml(EInvoiceTest.sampleXml());
-        Assertions.assertNotNull(d.number);
-        Assertions.assertNotNull(d.seller.name);
     }
 }

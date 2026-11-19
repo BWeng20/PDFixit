@@ -1,7 +1,5 @@
 package com.bw.pdfixit.ui.wizard;
 
-import com.bw.pdfixit.ui.UI;
-
 /**
  * A task that starts from a goal. A wizard is a plain class that builds its {@link WizardStep}s, owns their model and
  * shows them in a {@link WizardDialog}. The ones the user can choose are listed in {@link Wizards}.
@@ -24,8 +22,9 @@ public interface Wizard {
     String icon();
 
     /**
-     * Runs the wizard in a modal dialog. A generated PDF is handed to the window with
-     * {@link UI#openGenerated(byte[])}.
+     * Runs the wizard, usually in a modal dialog. A generated PDF is handed to the host with
+     * {@link WizardHost#openGenerated(byte[])}. A wizard that only shows data (the invoice overview) uses a window that
+     * stays open beside the host's window.
      */
-    void start(UI ui);
+    void start(WizardHost host);
 }

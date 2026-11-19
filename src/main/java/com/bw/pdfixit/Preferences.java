@@ -1,5 +1,6 @@
 package com.bw.pdfixit;
 
+import com.bw.pdfixit.template.DocumentType;
 import java.awt.Color;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
@@ -9,6 +10,14 @@ import java.util.List;
 import java.util.Locale;
 
 public class Preferences {
+
+    /**
+     * The settings directory of the application in the user home, e.g. for the imported fonts and the generated
+     * templates.
+     */
+    public static Path settingsDirectory() {
+        return Path.of(System.getProperty("user.home"), ".pdfixit");
+    }
 
     /**
      * User preferences key for the last PDF directory the user selected.
@@ -41,15 +50,33 @@ public class Preferences {
     public final static String USER_PREF_LAST_TEMPLATE_DIR = "last-template-dir";
 
     /**
-     * User preferences keys of the recently used templates: this prefix with 1 (the latest) to
-     * {@link #RECENT_TEMPLATES}.
+     * User preferences key: true if the layout editor shows the window of a window envelope on page 1.
      */
-    public final static String USER_PREF_RECENT_TEMPLATE = "recent-template-";
+    public final static String USER_PREF_ENVELOPE_WINDOW = "layout-envelope-window";
+
+    /**
+     * User preferences key for the form of DIN 5008 whose envelope window the layout editor shows: "A" or "B".
+     */
+    public final static String USER_PREF_ENVELOPE_FORM = "layout-envelope-form";
+
+    /**
+     * User preferences key for the folder of the template files, see com.bw.pdfixit.ui.template.TemplateFiles.
+     */
+    public final static String USER_PREF_TEMPLATE_DIR = "template-dir";
+
 
     /**
      * The number of recently used templates that are remembered.
      */
     public final static int RECENT_TEMPLATES = 5;
+
+    /**
+     * User preferences keys of the letter: the template of the last letter (absent for the empty page), its printed
+     * language and the folder of the last letter that was opened again.
+     */
+    public final static String USER_PREF_LETTER_TEMPLATE = "letter-template";
+    public final static String USER_PREF_LETTER_LANGUAGE = "letter-language";
+    public final static String USER_PREF_LAST_LETTER_DIR = "last-letter-dir";
 
     /**
      * User preferences key for the PDF/A-3 level of generated invoices: "a", "b" or "u" (the default).
@@ -64,6 +91,18 @@ public class Preferences {
      * User preferences key for the last directory of invoice XML files (import and export in the invoice editor).
      */
     public final static String USER_PREF_LAST_XML_DIR = "last-xml-dir";
+    /**
+     * User preferences key for the folder the invoice overview read last.
+     */
+    public final static String USER_PREF_INVOICE_LIST_DIR = "invoice-list-dir";
+    /**
+     * User preferences key: true if the invoice overview reads the subfolders, too.
+     */
+    public final static String USER_PREF_INVOICE_LIST_SUBFOLDERS = "invoice-list-subfolders";
+    /**
+     * Where the pages of the last invoice of the e-invoice wizard came from: BLANK, TEMPLATE or EXISTING.
+     */
+    public final static String USER_PREF_WIZARD_PAGES = "wizard-pages";
 
     /**
      * User preferences key for the last image directory the user selected.
@@ -257,37 +296,72 @@ public class Preferences {
     }
 
     /**
-     * The recently used templates, the latest first. The files are not checked for existence.
+     * The recently used templates of a kind of document, the latest first. The files are not checked for existence.
+     * The keys are {@link DocumentType#recentKey()} with 1 (the latest) to {@link #RECENT_TEMPLATES}.
      */
-    public List<String> getRecentTemplates() {
+    public List<String> getRecentTemplates(DocumentType type) {
+        return getRecent(type.recentKey());
+    }
+
+    /**
+     * Puts a template at the top of the recently used ones of its kind.
+     */
+    public void addRecentTemplate(DocumentType type, String path) {
+        setRecent(type.recentKey(), withRecent(getRecentTemplates(type), path));
+    }
+
+    /**
+     * Removes a template from the recently used ones, e.g. one that doesn't exist any more.
+     */
+    public void removeRecentTemplate(DocumentType type, String path) {
+        removeRecent(type.recentKey(), path);
+    }
+
+    /**
+     * Key prefix of the folders of the recently opened businesses, with 1 (the latest) to {@link #RECENT_TEMPLATES}.
+     */
+    public final static String USER_PREF_RECENT_BUSINESS = "business-recent-";
+
+    /**
+     * The folders of the recently opened businesses, the latest first. The folders are not checked for existence.
+     */
+    public List<String> getRecentBusinesses() {
+        return getRecent(USER_PREF_RECENT_BUSINESS);
+    }
+
+    /**
+     * Puts the folder of a business at the top of the recently opened ones.
+     */
+    public void addRecentBusiness(String folder) {
+        setRecent(USER_PREF_RECENT_BUSINESS, withRecent(getRecentBusinesses(), folder));
+    }
+
+    /**
+     * Removes the folder of a business from the recently opened ones, e.g. one that doesn't exist any more.
+     */
+    public void removeRecentBusiness(String folder) {
+        removeRecent(USER_PREF_RECENT_BUSINESS, folder);
+    }
+
+    private List<String> getRecent(String prefix) {
         List<String> list = new ArrayList<>();
         for (int i = 1; i <= RECENT_TEMPLATES; ++i) {
-            String path = getString(USER_PREF_RECENT_TEMPLATE + i, null);
+            String path = getString(prefix + i, null);
             if (path != null && !path.isBlank())
                 list.add(path);
         }
         return list;
     }
 
-    /**
-     * Puts a template at the top of the recently used ones.
-     */
-    public void addRecentTemplate(String path) {
-        setRecentTemplates(withRecent(getRecentTemplates(), path));
-    }
-
-    /**
-     * Removes a template from the recently used ones, e.g. one that doesn't exist any more.
-     */
-    public void removeRecentTemplate(String path) {
-        List<String> list = getRecentTemplates();
+    private void removeRecent(String prefix, String path) {
+        List<String> list = getRecent(prefix);
         list.removeIf(p -> samePath(p, path));
-        setRecentTemplates(list);
+        setRecent(prefix, list);
     }
 
-    private void setRecentTemplates(List<String> list) {
+    private void setRecent(String prefix, List<String> list) {
         for (int i = 1; i <= RECENT_TEMPLATES; ++i)
-            set(USER_PREF_RECENT_TEMPLATE + i, i <= list.size() ? list.get(i - 1) : null);
+            set(prefix + i, i <= list.size() ? list.get(i - 1) : null);
     }
 
     /**

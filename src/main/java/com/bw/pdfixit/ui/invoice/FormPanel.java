@@ -15,7 +15,7 @@ import java.awt.Insets;
 /**
  * A form with captions and fields. A row has one field over the full width or two caption/field pairs.
  */
-class FormPanel extends JPanel {
+public class FormPanel extends JPanel {
     private int row;
     /**
      * Takes the free height below the last row, otherwise the layout centers the rows vertically.
@@ -34,20 +34,20 @@ class FormPanel extends JPanel {
     /**
      * @param stacked True for a narrow form: a row with two pairs of caption and field is shown as two rows.
      */
-    FormPanel(boolean stacked) {
+    public FormPanel(boolean stacked) {
         super(new GridBagLayout());
         this.stacked = stacked;
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
     }
 
-    void row(String caption, JComponent field) {
+    public void row(String caption, JComponent field) {
         row(caption, field, null, null);
     }
 
     /**
      * A row whose field keeps its natural width instead of filling the row, e.g. for a date.
      */
-    void compactRow(String caption, JComponent field) {
+    public void compactRow(String caption, JComponent field) {
         GridBagConstraints gc = new GridBagConstraints();
         gc.gridy = row++;
         gc.anchor = GridBagConstraints.WEST;
@@ -78,7 +78,7 @@ class FormPanel extends JPanel {
      * @param compactSecond True if the second field keeps its natural width (e.g. a currency code) and the first
      *                      takes the rest of the row, otherwise both share it.
      */
-    void pairRow(String caption, JComponent field, String caption2, JComponent field2, boolean compactSecond) {
+    public void pairRow(String caption, JComponent field, String caption2, JComponent field2, boolean compactSecond) {
         addRow(caption, field, caption2, field2, compactSecond);
     }
 
@@ -129,7 +129,7 @@ class FormPanel extends JPanel {
     /**
      * A bold title with a line, to start a group of rows.
      */
-    void section(String title) {
+    public void section(String title) {
         GridBagConstraints gc = new GridBagConstraints();
         gc.gridy = row++;
         gc.gridx = 0;

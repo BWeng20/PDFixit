@@ -1,9 +1,9 @@
 package com.bw.pdfixit.ui.invoice;
 
-import com.bw.pdfixit.template.Element;
-import com.bw.pdfixit.template.Layout;
-import com.bw.pdfixit.template.Rect;
-import com.bw.pdfixit.template.Region;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -28,7 +28,7 @@ import java.util.List;
  * the pages. Rendering is slow: {@link #render} is meant for a background thread, {@link #setPages} for the event
  * thread.
  */
-final class PagesView extends JPanel {
+public final class PagesView extends JPanel {
 
     private static final float DPI = 70;
     private static final int MAX_PAGES = 8;
@@ -40,10 +40,10 @@ final class PagesView extends JPanel {
      * @param images The images of the first pages.
      * @param pages  The number of pages of the document.
      */
-    record Rendered(List<BufferedImage> images, int pages) {
+    public record Rendered(List<BufferedImage> images, int pages) {
     }
 
-    PagesView() {
+    public PagesView() {
         super();
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
@@ -52,7 +52,7 @@ final class PagesView extends JPanel {
     /**
      * Renders the first pages of a PDF.
      */
-    static Rendered render(byte[] pdf) throws IOException {
+    public static Rendered render(byte[] pdf) throws IOException {
         try (PDDocument doc = Loader.loadPDF(pdf)) {
             PDFRenderer renderer = new PDFRenderer(doc);
             List<BufferedImage> images = new ArrayList<>();
@@ -68,7 +68,7 @@ final class PagesView extends JPanel {
      * @param layout The layout whose regions are drawn: the first page gets the regions of the first page, the second
      *               page those of the following pages. Null for none.
      */
-    void setPages(Rendered rendered, Layout layout) {
+    public void setPages(Rendered rendered, Layout layout) {
         removeAll();
         for (int i = 0; i < rendered.images().size(); ++i) {
             PageImage page = new PageImage(rendered.images().get(i), layout == null ? List.of() : regions(layout, i));
@@ -83,7 +83,7 @@ final class PagesView extends JPanel {
     /**
      * A text instead of pages.
      */
-    void setMessage(String text) {
+    public void setMessage(String text) {
         removeAll();
         add(new JLabel(text));
         revalidate();

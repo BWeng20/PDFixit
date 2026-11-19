@@ -1,30 +1,39 @@
 package com.bw.pdfixit.template;
 
-import com.bw.pdfixit.I18n;
+import com.bw.pdfixit.QrCodes;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.FieldCatalog;
+import com.bw.pdfixit.template.model.FieldDef;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.Rect;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
-import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 /**
- * The body of an invoice: the flowing parts of the layout ({@link Layout#parts}) laid out in the body regions and
+ * The body of a document: the flowing parts of the layout ({@link Layout#parts}) laid out in the body regions and
  * split over the pages.<br>
- * The parts are cut into <i>units</i>, the pieces that are never split: a line of a field, a line of a text block, the
- * header or a row of the table, the totals block, a picture. A unit that must stay on the page of the unit before it
- * is marked ({@link Unit#keepWithPrevious}):
+ * The parts are cut into <i>units</i> ({@link FlowUnit}), the pieces that are never split: a line of a field, a line
+ * of a text block, a picture, the units of a {@link FlowBlock} (e.g. the header and the rows of a table). A unit that
+ * must stay on the page of the unit before it is marked ({@link FlowUnit#keepWithPrevious}):
  * <ul>
- * <li>the label of a block and its first line, the header of the table and its first row</li>
- * <li>the totals with the last row of the table, and every part after the totals with the part before it</li>
+ * <li>the label of a block and its first line</li>
  * <li>free elements (closing text, signature) with the part before them, all lines of a free text together</li>
+ * <li>a field with the part before it as its {@link FieldDef#keepWithPrevious} says, and every part after a field
+ * with {@link FieldDef#keepFollowing}</li>
+ * <li>what a {@link FlowBlock} marks, e.g. the header of a table and its first row</li>
  * </ul>
- * The table header is repeated at the top of every page the table continues on. A chain of units that doesn't fit on
+ * The header of a unit is repeated at the top of every page it continues on. A chain of units that doesn't fit on
  * an empty page is split anyway; a single unit that doesn't fit an empty region is an error.<br>
  * First {@link #build()} measures, {@link #paginate} gives the pages (so the page count is known), then
  * {@link #draw} draws page by page.
@@ -32,54 +41,18 @@ import java.util.Map;
 final class BodyFlow {
 
     /**
-     * Space between two parts in mm; none between consecutive single-line fields (e.g. the bank details).
-     */
-    static final double PARAGRAPH_GAP = 3;
-
-    /**
-     * Vertical padding of a table row (sum of above and below) in mm.
-     */
-    static final double ROW_PADDING = 1.6;
-
-    /**
-     * Horizontal space between two table columns in mm.
-     */
-    static final double COLUMN_GAP = 2;
-
-    /**
-     * Width of the totals block at the right of the body in mm.
-     */
-    static final double TOTALS_WIDTH = 90;
-
-    /**
      * Width of a flowing picture without a width in the layout, in mm.
      */
     static final double DEFAULT_IMAGE_WIDTH = 40;
 
-    /**
-     * The widths of the table columns in mm; the description takes the rest.
-     */
-    static final Map<Layout.Column, Double> COLUMN_WIDTHS = new EnumMap<>(Map.of(
-            Layout.Column.POS, 10.0,
-            Layout.Column.QUANTITY, 16.0,
-            Layout.Column.UNIT, 20.0,
-            Layout.Column.PRICE, 24.0,
-            Layout.Column.VAT_PERCENT, 14.0,
-            Layout.Column.TOTAL, 26.0));
-
-    /**
-     * The minimum width of the description column in mm.
-     */
-    static final double MIN_NAME_WIDTH = 30;
-
-    private static final float TOLERANCE = 0.05f;
+    static final float TOLERANCE = 0.05f;
 
     /**
      * A text in a unit.
      *
      * @param x        From the left edge of the region.
      * @param baseline Below the top of the unit.
-     * @param label    True for a label (also a column header or a caption of the totals), see {@link Placement}.
+     * @param label    True for a label (also a column header or a caption), see {@link Placement}.
      */
     record Run(PDFont font, float size, float x, float baseline, String text, boolean label) {
     }
@@ -91,42 +64,22 @@ final class BodyFlow {
     }
 
     /**
-     * A picture in a unit, {@code y} is its top below the top of the unit.
+     * A picture in a unit.
+     *
+     * @param x      The left edge of the box around the turned picture, from the left edge of the region.
+     * @param width  The width before the picture is turned.
+     * @param height The height before the picture is turned.
      */
-    record Picture(PDImageXObject image, float x, float y, float width, float height) {
+    record Picture(PDXObject image, float x, float width, float height) {
     }
 
-    static final class Unit {
-        final Element element;
-        float height;
-        /**
-         * Space above the unit; dropped at the top of a page.
-         */
-        float gapBefore;
-        boolean keepWithPrevious;
-        final List<Run> runs = new ArrayList<>();
-        final List<Rule> rules = new ArrayList<>();
-        Picture picture;
-        /**
-         * For a table row: the header that is repeated when the row starts a page.
-         */
-        Unit header;
-        /**
-         * An error found while measuring, reported with the page the unit is drawn on.
-         */
-        String errorKey;
-        Object[] errorArgs = {};
-
-        Unit(Element element) {
-            this.element = element;
-        }
-
-        void error(String key, Object... args) {
-            if (errorKey == null) {
-                errorKey = key;
-                errorArgs = args;
-            }
-        }
+    /**
+     * A QR code in a unit.
+     *
+     * @param x    The left edge, from the left edge of the region.
+     * @param side The width and height.
+     */
+    record Code(boolean[][] modules, float x, float side) {
     }
 
     /**
@@ -135,27 +88,29 @@ final class BodyFlow {
      * @param y        The top of the unit below the top of the region.
      * @param tooHigh  True if the unit is higher than the region.
      */
-    record Placed(Unit unit, float y, boolean tooHigh) {
+    record Placed(FlowUnit unit, float y, boolean tooHigh) {
     }
 
     private final Overlay overlay;
-    private final InvoiceContent content;
+    private final DocumentContent content;
+    private final FieldCatalog fields;
     /**
      * Units whose error was reported (a repeated header is drawn several times).
      */
-    private final java.util.Set<Unit> reported = new java.util.HashSet<>();
+    private final java.util.Set<FlowUnit> reported = new java.util.HashSet<>();
     /**
      * The width the units are made for, in points.
      */
     private final float width;
-    final List<Unit> units = new ArrayList<>();
+    final List<FlowUnit> units = new ArrayList<>();
 
     /**
      * @param width The width of the body regions in mm.
      */
-    BodyFlow(Overlay overlay, InvoiceContent content, double width) {
+    BodyFlow(Overlay overlay, DocumentContent content, double width) {
         this.overlay = overlay;
         this.content = content;
+        this.fields = overlay.layout.fields();
         this.width = (float) Rect.toPoints(width);
     }
 
@@ -175,28 +130,28 @@ final class BodyFlow {
     private boolean produces(Element e) {
         return switch (e.type) {
             case FIELD -> {
-                LayoutField f = e.field();
-                if (f == null || f.placement == LayoutField.Placement.FIXED_ONLY)
+                FieldDef f = e.field(fields);
+                if (f == null || f.placement == FieldDef.Placement.FIXED_ONLY)
                     yield true;
-                if (f == LayoutField.LINES)
-                    yield !content.lines.isEmpty();
-                if (f == LayoutField.TOTALS)
-                    yield !content.totals.isEmpty();
+                if (f.kind == FieldDef.Kind.TABLE) {
+                    FlowBlock block = content.blocks.get(e.id);
+                    yield block != null && !block.isEmpty();
+                }
                 String v = content.values.get(e.id);
                 yield v != null && !v.isBlank();
             }
-            case TEXT -> !e.text(overlay.language.getLanguage()).isBlank();
+            case TEXT -> !overlay.text(e).isBlank();
             case IMAGE -> true;
         };
     }
 
-    private static boolean isLine(Element e) {
-        LayoutField f = e.field();
-        return f != null && (f.kind == LayoutField.Kind.LINE || e.singleLine);
+    private boolean isLine(Element e) {
+        FieldDef f = e.field(fields);
+        return f != null && !e.isCode(fields) && (f.kind == FieldDef.Kind.LINE || e.singleLine);
     }
 
-    private static boolean labelLeft(Element e) {
-        return e.isLabelShown() && (e.label == null || e.label.position == null
+    private boolean labelLeft(Element e) {
+        return e.isLabelShown(fields) && (e.label == null || e.label.position == null
                 || e.label.position == Label.Position.LEFT);
     }
 
@@ -208,13 +163,13 @@ final class BodyFlow {
         for (Element e : overlay.layout.parts)
             if (produces(e))
                 parts.add(e);
-        boolean afterTotals = false;
-        boolean hadTable = false;
+        boolean keepFollowing = false;
+        Set<String> before = new HashSet<>();
         boolean previousWasLine = false;
         for (int i = 0; i < parts.size(); ++i) {
             Element e = parts.get(i);
             int first = units.size();
-            LayoutField f = e.field();
+            FieldDef f = e.field(fields);
             boolean line = false;
             switch (e.type) {
                 case FIELD -> {
@@ -222,37 +177,41 @@ final class BodyFlow {
                         overlay.reportOnce(e, "template.check.unknownField");
                         continue;
                     }
-                    if (f.placement == LayoutField.Placement.FIXED_ONLY) {
+                    if (f.placement == FieldDef.Placement.FIXED_ONLY) {
                         overlay.reportOnce(e, "template.check.fixedOnly");
                         continue;
                     }
-                    if (f == LayoutField.LINES) {
-                        table(e);
-                        hadTable = true;
-                    } else if (f == LayoutField.TOTALS) {
-                        totals(e);
+                    if (f.kind == FieldDef.Kind.TABLE) {
+                        content.blocks.get(e.id).build(new FlowContext(this, overlay, e, width));
+                    } else if (e.isCode(fields)) {
+                        code(e);
                     } else if (isLine(e)) {
                         lineField(e, labelColumn(parts, i));
                         line = true;
                     } else {
-                        block(e, content.values.get(e.id), e.isLabelShown() ? overlay.labelText(e) : null, false);
+                        block(e, content.values.get(e.id), e.isLabelShown(fields) ? overlay.labelText(e) : null,
+                                false);
                     }
                 }
-                case TEXT -> block(e, e.text(overlay.language.getLanguage()), null, true);
+                case TEXT -> block(e, overlay.text(e), null, true);
                 case IMAGE -> image(e);
             }
             if (units.size() == first)
                 continue;
-            Unit start = units.get(first);
-            start.gapBefore = line && previousWasLine ? 0 : pt(PARAGRAPH_GAP);
-            start.keepWithPrevious = afterTotals || e.type != Element.Type.FIELD
-                    || (f == LayoutField.TOTALS && hadTable);
-            if (afterTotals)
+            FlowUnit start = units.get(first);
+            if (e.spaceBefore != null)
+                start.gapBefore = pt(e.spaceBefore);
+            else
+                start.gapBefore = line && previousWasLine ? 0 : pt(Element.DEFAULT_SPACE);
+            start.keepWithPrevious = keepFollowing || e.type != Element.Type.FIELD || f.keepsWith(before);
+            if (keepFollowing)
                 for (int k = first; k < units.size(); ++k)
                     units.get(k).keepWithPrevious = true;
             previousWasLine = line;
-            if (f == LayoutField.TOTALS)
-                afterTotals = true;
+            if (f != null) {
+                before.add(f.id);
+                keepFollowing |= f.keepFollowing;
+            }
         }
         if (!units.isEmpty())
             units.get(0).keepWithPrevious = false;
@@ -260,16 +219,18 @@ final class BodyFlow {
 
     /**
      * The x where the values of a run of consecutive single-line fields with the label in front start: behind the
-     * widest label. 0 if the part has no label in front.
+     * widest label; without {@link Layout#alignValues} behind its own label. 0 if the part has no label in front.
      */
     private float labelColumn(List<Element> parts, int index) throws IOException {
         if (!labelLeft(parts.get(index)))
             return 0;
         int from = index, to = index;
-        while (from > 0 && isLine(parts.get(from - 1)) && labelLeft(parts.get(from - 1)))
-            --from;
-        while (to + 1 < parts.size() && isLine(parts.get(to + 1)) && labelLeft(parts.get(to + 1)))
-            ++to;
+        if (overlay.layout.alignValues) {
+            while (from > 0 && isLine(parts.get(from - 1)) && labelLeft(parts.get(from - 1)))
+                --from;
+            while (to + 1 < parts.size() && isLine(parts.get(to + 1)) && labelLeft(parts.get(to + 1)))
+                ++to;
+        }
         float column = 0;
         for (int i = from; i <= to; ++i) {
             Element e = parts.get(i);
@@ -283,7 +244,7 @@ final class BodyFlow {
     /**
      * Checks the characters of a text; the first missing one is noted as error of the unit.
      */
-    private String glyphs(Unit u, PDFont font, String text) {
+    String glyphs(FlowUnit u, PDFont font, String text) {
         String missing = TextLayout.missingCharacter(font, text);
         if (missing == null)
             return text;
@@ -308,11 +269,11 @@ final class BodyFlow {
         float lh = lineHeight(size);
         PDFont font = overlay.fonts.get(e.bold);
         PDFont labelFont = overlay.fonts.regular();
-        Unit u = new Unit(e);
+        FlowUnit u = new FlowUnit(e);
         String value = glyphs(u, font, TextLayout.clean(content.values.get(e.id)));
         value = String.join(Overlay.LINE_JOINER, value.lines().map(String::trim).filter(s -> !s.isEmpty()).toList());
         float valueStart = 0;
-        if (e.isLabelShown()) {
+        if (e.isLabelShown(fields)) {
             String label = glyphs(u, labelFont, TextLayout.clean(overlay.labelText(e)).replace('\n', ' '));
             float dx = e.label == null ? 0 : pt(e.label.dx);
             float lw = TextLayout.width(labelFont, size, label);
@@ -320,7 +281,7 @@ final class BodyFlow {
                 u.runs.add(new Run(labelFont, size, dx, TextLayout.ascent(labelFont, size), label, true));
                 valueStart = column;
             } else {
-                Unit lu = new Unit(e);
+                FlowUnit lu = new FlowUnit(e);
                 lu.runs.add(new Run(labelFont, size, dx, TextLayout.ascent(labelFont, size), label, true));
                 lu.height = lh;
                 if (dx + lw > width + TOLERANCE)
@@ -349,7 +310,7 @@ final class BodyFlow {
         PDFont labelFont = overlay.fonts.regular();
         boolean keep = false;
         if (label != null) {
-            Unit lu = new Unit(e);
+            FlowUnit lu = new FlowUnit(e);
             label = glyphs(lu, labelFont, TextLayout.clean(label).replace('\n', ' '));
             float dx = e.label == null ? 0 : pt(e.label.dx);
             if (dx + TextLayout.width(labelFont, size, label) > width + TOLERANCE)
@@ -359,11 +320,11 @@ final class BodyFlow {
             units.add(lu);
             keep = true;
         }
-        Unit check = new Unit(e);
+        FlowUnit check = new FlowUnit(e);
         String clean = glyphs(check, font, TextLayout.clean(text));
         boolean first = true;
         for (String line : TextLayout.wrap(font, size, clean, width)) {
-            Unit u = new Unit(e);
+            FlowUnit u = new FlowUnit(e);
             if (first && check.errorKey != null)
                 u.error(check.errorKey, check.errorArgs);
             float w = TextLayout.width(font, size, line);
@@ -377,154 +338,31 @@ final class BodyFlow {
     }
 
     /**
-     * A picture: the width of the layout, the height from the aspect ratio.
+     * A picture: the width of the layout, the height from the aspect ratio. If it is turned, it takes the place of the
+     * upright box around it.
      */
     private void image(Element e) throws IOException {
-        PDImageXObject image = overlay.image(e, 0);
-        if (image == null)
+        Overlay.Picture picture = overlay.image(e, 0);
+        if (picture == null)
             return;
-        Unit u = new Unit(e);
+        FlowUnit u = new FlowUnit(e);
         float w = pt(e.width != null ? e.width : DEFAULT_IMAGE_WIDTH);
-        if (w > width + TOLERANCE)
+        float h = w * picture.size().height() / picture.size().width();
+        float[] box = Overlay.turnedSize(e, w, h);
+        if (box[0] > width + TOLERANCE)
             u.error("template.fit.tooWide");
-        float h = w * image.getHeight() / image.getWidth();
-        u.picture = new Picture(image, alignedX(e.align, 0, width, w), 0, w, h);
-        u.height = h;
+        u.picture = new Picture(picture.image(), alignedX(e.align, 0, width, box[0]), w, h);
+        u.height = box[1];
         units.add(u);
     }
 
-    /**
-     * Whether a column is right-aligned (the numbers).
-     */
-    private static boolean rightAligned(Layout.Column c) {
-        return c != Layout.Column.POS && c != Layout.Column.NAME && c != Layout.Column.UNIT;
-    }
-
-    /**
-     * The table of items: the header (if shown) and one unit per row.
-     */
-    private void table(Element e) throws IOException {
-        List<Layout.Column> columns = overlay.layout.columns;
-        float size = overlay.size(e);
-        float lh = lineHeight(size);
-        float pad = pt(ROW_PADDING);
-        float gap = pt(COLUMN_GAP);
-        PDFont font = overlay.fonts.regular();
-        PDFont bold = overlay.fonts.bold();
-        // The columns: x and width; the description takes what the others leave.
-        float fixed = 0;
-        for (Layout.Column c : columns)
-            if (c != Layout.Column.NAME)
-                fixed += pt(COLUMN_WIDTHS.get(c));
-        float nameWidth = columns.contains(Layout.Column.NAME) ? width - fixed : 0;
-        // Per column: x, width, and the space at its left: a left-aligned column behind a right-aligned one keeps
-        // the gap at its left (e.g. the unit behind the quantity).
-        Map<Layout.Column, float[]> geometry = new EnumMap<>(Layout.Column.class);
-        float x = 0;
-        Layout.Column previous = null;
-        for (Layout.Column c : columns) {
-            float w = c == Layout.Column.NAME ? nameWidth : pt(COLUMN_WIDTHS.get(c));
-            float left = previous != null && rightAligned(previous) && !rightAligned(c) ? gap : 0;
-            geometry.put(c, new float[]{x, w, left});
-            x += w;
-            previous = c;
-        }
-        boolean tooNarrow = nameWidth < pt(MIN_NAME_WIDTH) && columns.contains(Layout.Column.NAME)
-                || x > width + TOLERANCE;
-
-        Unit header = null;
-        if (overlay.layout.tableHeader && e.isLabelShown()) {
-            header = new Unit(e);
-            float baseline = pad / 2 + TextLayout.ascent(bold, size);
-            for (Layout.Column c : columns) {
-                float[] g = geometry.get(c);
-                String text = glyphs(header, bold, I18n.t(overlay.language, "print.column." + c.json));
-                cell(header, bold, size, c, g, baseline, text, true);
-            }
-            header.height = lh + pad;
-            header.rules.add(new Rule(0, width, header.height, 0.6f, 0f));
-            if (tooNarrow)
-                header.error("template.fit.tableTooNarrow");
-            units.add(header);
-            tooNarrow = false;
-        }
-        boolean first = true;
-        for (Map<Layout.Column, String> row : content.lines) {
-            Unit u = new Unit(e);
-            if (tooNarrow)
-                u.error("template.fit.tableTooNarrow");
-            tooNarrow = false;
-            int lines = 1;
-            float baseline = pad / 2 + TextLayout.ascent(font, size);
-            for (Layout.Column c : columns) {
-                float[] g = geometry.get(c);
-                String text = glyphs(u, font, TextLayout.clean(row.getOrDefault(c, "")));
-                if (c == Layout.Column.NAME || c == Layout.Column.UNIT) {
-                    // Texts wrap; the numbers must fit their column.
-                    List<String> wrapped = TextLayout.wrap(font, size, text, Math.max(1, g[1] - gap - g[2]));
-                    for (int k = 0; k < wrapped.size(); ++k)
-                        u.runs.add(new Run(font, size, g[0] + g[2], baseline + k * lh, wrapped.get(k), false));
-                    lines = Math.max(lines, wrapped.size());
-                } else {
-                    text = text.replace('\n', ' ');
-                    if (TextLayout.width(font, size, text) > g[1] - gap - g[2] + TOLERANCE)
-                        u.error("template.fit.tooWide");
-                    cell(u, font, size, c, g, baseline, text, false);
-                }
-            }
-            u.height = lines * lh + pad;
-            u.rules.add(new Rule(0, width, u.height, 0.3f, 0.7f));
-            u.header = header;
-            u.keepWithPrevious = first && header != null;
-            first = false;
-            units.add(u);
-        }
-    }
-
-    private void cell(Unit u, PDFont font, float size, Layout.Column c, float[] g, float baseline, String text,
-                      boolean label) throws IOException {
-        if (text.isEmpty())
-            return;
-        float w = TextLayout.width(font, size, text);
-        // Right-aligned columns keep the gap at their left, the others at their right (and at their left behind a
-        // right-aligned column).
-        float x = rightAligned(c) ? g[0] + g[1] - w : g[0] + g[2];
-        u.runs.add(new Run(font, size, x, baseline, text, label));
-    }
-
-    /**
-     * The totals: one unit, right of the body; the emphasized row bold with a rule above.
-     */
-    private void totals(Element e) throws IOException {
-        float size = overlay.size(e);
-        float lh = lineHeight(size);
-        float blockWidth = Math.min(pt(TOTALS_WIDTH), width);
-        float x0 = width - blockWidth;
-        boolean captions = e.isLabelShown();
-        Unit u = new Unit(e);
-        float y = 0;
-        for (InvoiceContent.TotalsRow row : content.totals) {
-            PDFont font = overlay.fonts.get(row.emphasized());
-            if (row.emphasized() && y > 0) {
-                y += pt(1);
-                u.rules.add(new Rule(x0, width, y, 0.6f, 0f));
-                y += pt(1);
-            }
-            float baseline = y + TextLayout.ascent(font, size);
-            String amount = glyphs(u, font, TextLayout.clean(row.amount()).replace('\n', ' '));
-            float aw = TextLayout.width(font, size, amount);
-            u.runs.add(new Run(font, size, width - aw, baseline, amount, false));
-            float used = aw;
-            if (captions && row.caption() != null) {
-                String caption = glyphs(u, font, TextLayout.clean(row.caption()).replace('\n', ' '));
-                u.runs.add(new Run(font, size, x0, baseline, caption, true));
-                used += TextLayout.width(font, size, caption) + pt(COLUMN_GAP);
-            }
-            if (used > blockWidth + TOLERANCE)
-                u.error("template.fit.tooWide");
-            y += lh;
-        }
-        u.height = y;
+    private void code(Element e) {
+        FlowUnit u = new FlowUnit(e);
+        float side = pt(e.width != null ? e.width : Element.DEFAULT_CODE_WIDTH);
+        if (side > width + TOLERANCE)
+            u.error("template.fit.tooWide");
+        u.code = new Code(QrCodes.create(content.values.get(e.id)), alignedX(e.align, 0, width, side), side);
+        u.height = side;
         units.add(u);
     }
 
@@ -599,7 +437,7 @@ final class BodyFlow {
         float end(int from, int to, boolean empty, float start) {
             float end = start;
             for (int k = from; k < to; ++k) {
-                Unit u = units.get(k);
+                FlowUnit u = units.get(k);
                 if (!empty)
                     end += u.gapBefore;
                 if (empty && u.header != null)
@@ -620,7 +458,7 @@ final class BodyFlow {
 
         void place(int from, int to) {
             for (int k = from; k < to; ++k) {
-                Unit u = units.get(k);
+                FlowUnit u = units.get(k);
                 if (current.isEmpty() && u.header != null) {
                     current.add(new Placed(u.header, y, false));
                     y += u.header.height;
@@ -661,8 +499,9 @@ final class BodyFlow {
             PDRectangle box = canvas.box(region);
             float x0 = box.getLowerLeftX();
             float top = box.getUpperRightY();
+            drawBackgrounds(cs, placed, x0, top);
             for (Placed p : placed) {
-                Unit u = p.unit();
+                FlowUnit u = p.unit();
                 float unitTop = top - p.y();
                 canvas.target(false, partIndex(u.element));
                 for (Run r : u.runs) {
@@ -678,10 +517,14 @@ final class BodyFlow {
                 }
                 if (u.picture != null) {
                     Picture pic = u.picture;
-                    cs.drawImage(pic.image(), x0 + pic.x(), unitTop - pic.y() - pic.height(), pic.width(),
-                            pic.height());
                     canvas.label = false;
-                    canvas.place(x0 + pic.x(), unitTop - pic.y(), pic.width(), pic.height());
+                    Overlay.drawPicture(canvas, u.element, pic.image(), x0 + pic.x(), unitTop, pic.width(),
+                            pic.height());
+                }
+                if (u.code != null) {
+                    canvas.label = false;
+                    overlay.drawCode(canvas, u.element, u.code.modules(), x0 + u.code.x(), unitTop, u.code.side(),
+                            pageNumber);
                 }
                 String name = u.element.name();
                 if (u.errorKey != null && reported.add(u)) {
@@ -694,6 +537,24 @@ final class BodyFlow {
                 if (p.tooHigh())
                     overlay.error(u.element, pageNumber, "template.fit.bodyTooHigh", name, pageNumber);
             }
+        }
+    }
+
+    /**
+     * Draws all backgrounds of a page. They come before everything else: the line below a row reaches into the next
+     * one, whose background would cover it.
+     */
+    private void drawBackgrounds(PDPageContentStream cs, List<Placed> placed, float x0, float top) throws IOException {
+        for (Placed p : placed) {
+            FlowUnit u = p.unit();
+            if (u.background == null)
+                continue;
+            cs.saveGraphicsState();
+            // DeviceRGB is forbidden in PDF/A with a CMYK output intent.
+            cs.setNonStrokingColor(new PDColor(u.background.getRGBColorComponents(null), overlay.srgb()));
+            cs.addRect(x0 + u.backgroundFrom, top - p.y() - u.height, u.backgroundTo - u.backgroundFrom, u.height);
+            cs.fill();
+            cs.restoreGraphicsState();
         }
     }
 }

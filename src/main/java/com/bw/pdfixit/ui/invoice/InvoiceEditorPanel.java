@@ -12,6 +12,7 @@ import com.bw.pdfixit.toast.ToastType;
 import com.bw.pdfixit.toast.Toaster;
 import com.bw.pdfixit.ui.BadgedBox;
 import com.bw.pdfixit.ui.BoxBorder;
+import com.bw.pdfixit.ui.LafStyle;
 import com.bw.pdfixit.ui.UI;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.jetbrains.annotations.NotNull;
@@ -197,7 +198,7 @@ public final class InvoiceEditorPanel extends JPanel {
 
         // The bar with the buttons that put the invoice into the document or throw the changes away, and the line
         // about the invoice right above them: it tells if the invoice can be put into the document. It is not in the
-        // panel, the window puts it at the bottom of the tab, where it is not scrolled away (see saveBar()).
+        // panel, the window puts it below the tab and keeps it in sight while the tab scrolls (see saveBar()).
         JPanel saveRow = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
         saveRow.add(discardButton);
         saveRow.add(applyButton);
@@ -219,7 +220,8 @@ public final class InvoiceEditorPanel extends JPanel {
 
     /**
      * The bar with the buttons to apply or discard the changes of the editor and the line that tells if the invoice is
-     * complete. The window puts it at the bottom of the tab, so it stays in sight when the editor scrolls.
+     * complete. The window puts it below the tab, it sticks to the bottom of the view while the end of the tab is
+     * scrolled out of view.
      */
     public JComponent saveBar() {
         return saveBar;
@@ -403,7 +405,7 @@ public final class InvoiceEditorPanel extends JPanel {
         stale = false;
         if (!hasDocument || proxy() == null) {
             // Nothing to edit: an empty invoice, greyed out.
-            setEditor(InvoiceEditor.newInvoice(), false);
+            setEditor(InvoiceEditor.newInvoice(InvoiceData.partiesFile()), false);
             return;
         }
         InvoiceData data = null;
@@ -422,7 +424,7 @@ public final class InvoiceEditorPanel extends JPanel {
         } catch (IOException e) {
             showError(I18n.t("invoice.readFailed"), e);
         }
-        setEditor(data == null ? InvoiceEditor.newInvoice() : data, data != null);
+        setEditor(data == null ? InvoiceEditor.newInvoice(InvoiceData.partiesFile()) : data, data != null);
     }
 
     /**
@@ -431,7 +433,7 @@ public final class InvoiceEditorPanel extends JPanel {
      * @param existing If the invoice is the one of the document.
      */
     private void setEditor(InvoiceData data, boolean existing) {
-        editor = new InvoiceEditor(data);
+        editor = new InvoiceEditor(data, InvoiceData.partiesFile());
         draftWanted = false;
         seenEdits = editor.editCount();
         editor.setChangeListener(this::updateStatus);
@@ -525,7 +527,7 @@ public final class InvoiceEditorPanel extends JPanel {
             super(text);
             setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(1, 8, 1, 8));
-            setFont(getFont().deriveFont(Font.BOLD, getFont().getSize2D() * 0.9f));
+            LafStyle.font(this, "Label.font", Font.BOLD, 0.9f);
         }
 
         @Override
@@ -585,8 +587,8 @@ public final class InvoiceEditorPanel extends JPanel {
         c.setEnabled(enabled);
         if (!enabled && c instanceof javax.swing.JTable table) {
             // A disabled table looks like an enabled one otherwise.
-            table.setBackground(UIManager.getColor("Panel.background"));
-            table.setForeground(UIManager.getColor("Label.disabledForeground"));
+            LafStyle.background(table, "Panel.background");
+            LafStyle.foreground(table, "Label.disabledForeground");
         }
         if (c instanceof java.awt.Container container)
             for (java.awt.Component child : container.getComponents())
@@ -632,7 +634,7 @@ public final class InvoiceEditorPanel extends JPanel {
 
     private void newInvoice() {
         if (!busy() && confirmDiscard())
-            setEditor(InvoiceEditor.newInvoice(), false);
+            setEditor(InvoiceEditor.newInvoice(InvoiceData.partiesFile()), false);
     }
 
     /**
@@ -786,7 +788,7 @@ public final class InvoiceEditorPanel extends JPanel {
             return;
         if (!documentHasInvoice) {
             // Nothing to show again: a new invoice.
-            setEditor(InvoiceEditor.newInvoice(), false);
+            setEditor(InvoiceEditor.newInvoice(InvoiceData.partiesFile()), false);
             return;
         }
         Optional<byte[]> xml = documentXml();

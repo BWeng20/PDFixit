@@ -2,6 +2,7 @@ package com.bw.pdfixit.ui.invoice;
 
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.ui.LafStyle;
 
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
@@ -114,7 +115,9 @@ class ItemsPanel extends JPanel {
 
         DecimalRenderer decimal = new DecimalRenderer(0, this::lineModified);
         DecimalRenderer money = new DecimalRenderer(2, this::lineModified);
-        table.getColumnModel().getColumn(COL_NAME).setCellRenderer(new MarkingRenderer(this::lineModified));
+        MarkingRenderer name = new MarkingRenderer(this::lineModified);
+        name.setToolTipText(I18n.t("editor.newLine.tip"));
+        LinesCells.install(table, COL_NAME, name);
         table.getColumnModel().getColumn(COL_QUANTITY).setCellRenderer(decimal);
         table.getColumnModel().getColumn(COL_VAT).setCellRenderer(decimal);
         table.getColumnModel().getColumn(COL_PRICE).setCellRenderer(money);
@@ -210,7 +213,7 @@ class ItemsPanel extends JPanel {
     private static JPanel tablePanel(String title, JScrollPane scroll, JPanel buttons) {
         JPanel panel = new JPanel(new BorderLayout(0, 6));
         JLabel caption = new JLabel(title);
-        caption.setFont(caption.getFont().deriveFont(Font.BOLD));
+        LafStyle.font(caption, "Label.font", Font.BOLD, 1f);
         panel.add(caption, BorderLayout.NORTH);
         panel.add(scroll, BorderLayout.CENTER);
         panel.add(buttons, BorderLayout.SOUTH);
@@ -272,7 +275,7 @@ class ItemsPanel extends JPanel {
         buttons.add(add);
         buttons.add(remove);
         JLabel hint = new JLabel(I18n.t("editor.noItems"));
-        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
+        LafStyle.foreground(hint, "Label.disabledForeground");
         buttons.add(javax.swing.Box.createHorizontalStrut(12));
         buttons.add(hint);
         return tablePanel(I18n.t("editor.amounts"), scroll, buttons);
@@ -537,6 +540,7 @@ class ItemsPanel extends JPanel {
 
         MarkingRenderer(BiPredicate<Integer, Integer> modified) {
             this.modified = modified;
+            LinesCells.plainText(this);
         }
 
         @Override

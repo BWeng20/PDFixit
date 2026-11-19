@@ -1,5 +1,6 @@
 package com.bw.pdfixit.ui.template;
 
+import com.bw.pdfixit.DocumentTypes;
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.Log;
 import com.bw.pdfixit.PdfStandardProfile;
@@ -7,25 +8,36 @@ import com.bw.pdfixit.Preferences;
 import com.bw.pdfixit.fonts.ImportedFont;
 import com.bw.pdfixit.fonts.ImportedFonts;
 import com.bw.pdfixit.fonts.PdfFontEmbedder;
-import com.bw.pdfixit.template.Element;
-import com.bw.pdfixit.template.InvoiceContent;
-import com.bw.pdfixit.template.InvoiceRenderer;
-import com.bw.pdfixit.template.Label;
-import com.bw.pdfixit.template.Layout;
-import com.bw.pdfixit.template.LayoutField;
-import com.bw.pdfixit.template.LayoutFiles;
-import com.bw.pdfixit.template.LayoutImage;
+import com.bw.pdfixit.template.BlankTemplate;
+import com.bw.pdfixit.template.DocumentContent;
+import com.bw.pdfixit.template.DocumentType;
+import com.bw.pdfixit.template.TemplateFile;
+import com.bw.pdfixit.template.LayoutImages;
+import com.bw.pdfixit.template.PageFit;
+import com.bw.pdfixit.template.PaperSetup;
+import com.bw.pdfixit.template.PictureSize;
 import com.bw.pdfixit.template.Placement;
 import com.bw.pdfixit.template.Problem;
-import com.bw.pdfixit.template.Rect;
-import com.bw.pdfixit.template.Region;
-import com.bw.pdfixit.template.SampleInvoice;
-import com.bw.pdfixit.template.TemplateCheck;
+import com.bw.pdfixit.template.SvgImport;
 import com.bw.pdfixit.template.TemplateEngine;
+import com.bw.pdfixit.template.model.Crop;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.FieldCatalog;
+import com.bw.pdfixit.template.model.FieldDef;
+import com.bw.pdfixit.template.model.LayoutImage;
+import com.bw.pdfixit.template.model.PageSize;
+import com.bw.pdfixit.template.model.Position;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
+import com.bw.pdfixit.template.model.TableStyle;
 import com.bw.pdfixit.ui.AreaCanvas;
 import com.bw.pdfixit.ui.HelpDialog;
+import com.bw.pdfixit.ui.RevealPasswordField;
 import com.bw.pdfixit.ui.RoundSvgButton;
 import com.bw.pdfixit.ui.ViewArea;
+import com.bw.pdfixit.ui.ZoomSteps;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -34,7 +46,12 @@ import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.text.JTextComponent;
 import java.awt.*;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
@@ -45,36 +62,73 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.NumberFormat;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * The layout editor: the user places the fields of the invoice on the pages of a template (a letterhead PDF) and saves
- * the layout beside it (see {@link LayoutFiles}). The template is never changed.<br>
- * The page shows the template with a live preview: the engine fills it with a made-up invoice
- * ({@link SampleInvoice}). Fixed elements and body regions are rectangles that can be moved and resized; labels and the
+ * The layout editor: the user places the fields of a kind of document on the pages of a letterhead and saves
+ * both as one template file ({@link TemplateFile}). A new template gets its file when it is saved first; the PDF of its
+ * letterhead is never changed. What the template is for (see {@link Layout#document}) is chosen when it is made.<br>
+ * The page shows the template with a live preview: the engine fills it with a made-up document
+ * ({@link DocumentType#sample}). Fixed elements and body regions are rectangles that can be moved and resized; labels and the
  * flowing parts are shown where the preview drew them and can be selected, moved (labels) and deleted.
  */
 public final class LayoutEditorDialog extends JDialog {
 
     /**
-     * Resolution of the page image.
+     * Resolution of the page image, a big zoom needs a higher one (see {@link #neededDpi()}).
      */
     private static final double DPI = 150;
-    private static final int[] ZOOMS = {0, 75, 100, 125, 150, 200};
     /**
-     * Items of the sample invoice: few show the first page with all parts, many give following pages.
+     * Resolution of the letterhead in the choice of the paper.
+     */
+    private static final double PREVIEW_DPI = 50;
+    /**
+     * Rows of the tables of the sample: few show the first page with all parts, many give following pages.
      */
     private static final int ITEMS_FIRST_PAGE = 3;
     private static final int ITEMS_FOLLOWING_PAGES = 45;
 
-    private final Path templatePath;
+    /**
+     * The template file, null until a new template is saved.
+     */
+    private Path file;
+    /**
+     * The name a new template is offered to be saved as.
+     */
+    private final String suggestedName;
+    /**
+     * The pages of the letterhead, see {@link TemplateFile.Template#letterhead()}.
+     */
     private final byte[] template;
+    /**
+     * The letterhead is an empty page: its paper can be chosen freely.
+     */
+    private final boolean blank;
+    /**
+     * The password of the template, null for none.
+     */
+    private String password;
+    private final JButton passwordButton = new JButton();
     private final int templatePages;
     private final Layout layout;
+    /**
+     * Changes the paper of the layout.
+     */
+    private final PaperSetup setup;
     private boolean dirty;
     private boolean saved;
+    /**
+     * Tells next to the buttons that the template was saved, until the next change.
+     */
+    private final JLabel savedNote = new JLabel();
 
     /**
      * False: page 1 is shown; true: the following pages.
@@ -82,8 +136,16 @@ public final class LayoutEditorDialog extends JDialog {
     private boolean next;
     private Locale language = Locale.GERMAN;
 
-    private final LayoutCanvas canvas = new LayoutCanvas();
+    private final LayoutCanvas canvas = new LayoutCanvas() {
+        @Override
+        protected void guidesChanged() {
+            dirty = true;
+            savedNote.setText("");
+        }
+    };
     private final JScrollPane canvasScroll = new JScrollPane(canvas);
+    private final Ruler upperRuler = new Ruler(canvas, true);
+    private final Ruler leftRuler = new Ruler(canvas, false);
     private final DefaultListModel<Entry> entries = new DefaultListModel<>();
     private final JList<Entry> list = new JList<>(entries);
     private final JPanel properties = new JPanel(new GridBagLayout());
@@ -93,9 +155,35 @@ public final class LayoutEditorDialog extends JDialog {
     private final JSpinner sampleItems = new JSpinner(new SpinnerNumberModel(ITEMS_FIRST_PAGE, 1, 500, 1));
     private final JComboBox<String> font = new JComboBox<>();
     private final JComboBox<Object> continuation = new JComboBox<>();
+    private final JLabel paperName = new JLabel();
+    private final JLabel nextPaperName = new JLabel();
+    /**
+     * Only shown if the following pages have a paper of their own.
+     */
+    private final JPanel nextPaperRow = new JPanel(new BorderLayout(8, 0));
+    private final JComboBox<Object> foldMarks = new JComboBox<>();
+    private final JSpinner foldMarkLength = new JSpinner();
+    private final JCheckBox alignValues = new JCheckBox(I18n.t("layoutEditor.alignValues"));
+    /**
+     * Shows the window of a window envelope on page 1, see {@link LayoutCanvas#setEnvelopeWindow}.
+     */
+    private final JCheckBox envelope = new JCheckBox(I18n.t("layoutEditor.envelope"));
+    private final JComboBox<Layout.Form> envelopeForm = new JComboBox<>(Layout.Form.values());
     private final JToggleButton page1 = new JToggleButton(I18n.t("layoutEditor.page1"), true);
     private final JToggleButton following = new JToggleButton(I18n.t("layoutEditor.following"));
+    private final JButton zoomFitButton = new JButton(I18n.t("zoom.fit"));
+    private final JButton zoomOutButton = new JButton("\u2212");
+    private final JButton zoomInButton = new JButton("+");
+    private final JLabel zoomLabel = new JLabel("400 %", SwingConstants.CENTER);
+    /**
+     * The zoom in percent, 0 if the page is fitted to the window.
+     */
+    private int zoom;
+    /**
+     * The size of the shown page in points (A4 until the first image is there).
+     */
     private double pageWidth = 595;
+    private double pageHeight = 842;
 
     /**
      * What the canvas shows now, parallel to its areas.
@@ -105,6 +193,15 @@ public final class LayoutEditorDialog extends JDialog {
      * Where the last preview drew labels and values on the shown page; empty while a new preview is made.
      */
     private List<Placement> placements = List.of();
+    /**
+     * The sizes of the pictures in the document of the last preview.
+     */
+    private List<PictureSize> pictures = List.of();
+    /**
+     * Shows the size of the picture of the selected element, null if no picture is selected.
+     */
+    private JLabel pictureInfo;
+    private Element pictureElement;
     private int generation;
     private final Timer previewTimer = new Timer(250, e -> renderPreview());
     private boolean updating;
@@ -134,18 +231,33 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     /**
+     * The kind of document of the layout.
+     */
+    private final DocumentType type;
+
+    /**
      * What an area of the canvas shows.
      */
     private record Shown(LayoutCanvas.Kind kind, Element element, Rectangle2D drawn) {
     }
 
-    private LayoutEditorDialog(Window owner, Path templatePath, byte[] template, int templatePages,
-                               LayoutFiles.Found found) {
-        super(owner, I18n.t("layoutEditor.title", templatePath.getFileName()), ModalityType.APPLICATION_MODAL);
-        this.templatePath = templatePath;
+    /**
+     * @param setup         Changes the paper of the layout.
+     * @param layout       The layout to edit.
+     */
+    private LayoutEditorDialog(Window owner, Path file, String suggestedName, byte[] template, int templatePages,
+                               PaperSetup setup, Layout layout, String password) {
+        super(owner, DocumentTypes.of(layout).text("layoutEditor.title", file != null ? file.getFileName()
+                : suggestedName), ModalityType.APPLICATION_MODAL);
+        this.type = DocumentTypes.of(layout);
+        this.file = file;
+        this.suggestedName = suggestedName;
         this.template = template;
+        this.blank = BlankTemplate.isEmpty(template);
+        this.password = password == null || password.isEmpty() ? null : password;
         this.templatePages = templatePages;
-        this.layout = found.layout();
+        this.setup = setup;
+        this.layout = layout;
         previewTimer.setRepeats(false);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
@@ -174,11 +286,31 @@ public final class LayoutEditorDialog extends JDialog {
 
             @Override
             public void selectionChanged() {
+                updateCompanions();
                 if (updating)
                     return;
                 int i = canvas.getSelected();
-                if (i >= 0 && i < shown.size())
+                if (i >= 0 && i < shown.size()) {
                     selectEntry(shown.get(i));
+                } else if (canvas.getSelection().size() > 1) {
+                    // The list and the properties are for one element.
+                    updating = true;
+                    list.clearSelection();
+                    updating = false;
+                    rebuildProperties();
+                } else if (list.isSelectionEmpty()) {
+                    rebuildProperties();
+                }
+            }
+
+            @Override
+            public void groupMoved(List<Integer> indices, double dx, double dy) {
+                areasMoved(indices, dx, dy);
+            }
+
+            @Override
+            public void groupRemoved(List<Integer> indices) {
+                areasRemoved(indices);
             }
         });
         list.setCellRenderer(new DefaultListCellRenderer() {
@@ -229,8 +361,8 @@ public final class LayoutEditorDialog extends JDialog {
             @Override
             public void mouseClicked(MouseEvent e) {
                 Problem p = problemList.getSelectedValue();
-                if (p != null && p.element() != null)
-                    selectByName(p.element());
+                if (p != null && p.source() != null)
+                    selectElement(p.source());
             }
         });
 
@@ -244,44 +376,110 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     /**
-     * Opens the editor for a template. Errors of the template (e.g. a password) are shown, the editor is not opened
-     * then.
+     * Opens the editor for a template file. If it is a PDF without layout, the user can make a new template of its
+     * pages. Errors (e.g. a wrong password) are shown, the editor is not opened then.
      *
-     * @return True if the layout was saved.
+     * @return The template file if it was saved, null otherwise.
      */
-    public static boolean edit(Window owner, Path templatePath) {
-        byte[] template;
-        int pages;
-        LayoutFiles.Found found;
+    public static Path edit(Window owner, Path file) {
+        TemplateFile.Template opened;
         try {
-            template = Files.readAllBytes(templatePath);
-            try (PDDocument doc = Loader.loadPDF(template)) {
-                pages = doc.getNumberOfPages();
-            }
-            found = LayoutFiles.find(templatePath);
+            for (DocumentType t : DocumentTypes.ALL)
+                if (BlankTemplate.isBlank(t, file))
+                    BlankTemplate.create(t);
+            opened = TemplateFiles.open(owner, file);
+            if (opened == null)
+                return null;
+        } catch (TemplateFile.NotATemplateException e) {
+            if (JOptionPane.showConfirmDialog(owner, I18n.t("template.notTemplate.create", file.getFileName()),
+                    I18n.t("layoutEditor.name"), JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE)
+                    != JOptionPane.YES_OPTION)
+                return null;
+            DocumentType type = askType(owner);
+            return type == null ? null : create(owner, file, type);
         } catch (Exception e) {
             Log.exception(e);
-            String why = e instanceof org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
-                    ? I18n.t("template.check.encrypted") : e.getMessage();
-            JOptionPane.showMessageDialog(owner, I18n.t("layoutEditor.openFailed", why), I18n.t("layoutEditor.name"),
-                    JOptionPane.ERROR_MESSAGE);
-            return false;
+            JOptionPane.showMessageDialog(owner, I18n.t("layoutEditor.openFailed", e.getMessage()),
+                    I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+            return null;
         }
-        if (pages == 0) {
-            JOptionPane.showMessageDialog(owner, I18n.t("template.check.noPages"), I18n.t("layoutEditor.name"),
-                    JOptionPane.ERROR_MESSAGE);
-            return false;
-        }
-        Preferences.getInstance().addRecentTemplate(templatePath.toAbsolutePath().toString());
-        LayoutEditorDialog dialog = new LayoutEditorDialog(owner, templatePath, template, pages, found);
-        dialog.setVisible(true);
-        return dialog.saved;
+        // The generated empty page is a choice of its own in the wizard, it doesn't belong to the templates.
+        if (!DocumentTypes.isBlank(file))
+            Preferences.getInstance().addRecentTemplate(DocumentTypes.of(opened.layout()),
+                    file.toAbsolutePath().toString());
+        return show(owner, file, null, opened.letterhead(), opened.layout(), TemplateFiles.password(file));
     }
 
     /**
-     * Lets the user choose a template PDF, then opens the editor.
+     * Asks for a template file and opens the editor for it.
      */
     public static void chooseAndEdit(Window owner) {
+        Path file = TemplateFiles.choose(owner);
+        if (file != null)
+            edit(owner, file);
+    }
+
+    /**
+     * Asks what a new template is for.
+     *
+     * @return The kind of document, null if the user cancelled.
+     */
+    private static DocumentType askType(Window owner) {
+        List<String> options = new ArrayList<>();
+        for (DocumentType t : DocumentTypes.ALL)
+            options.add(t.text("template.new.for"));
+        options.add(I18n.t("common.cancel"));
+        int answer = JOptionPane.showOptionDialog(owner, I18n.t("template.new.kind"), I18n.t("template.new.title"),
+                JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options.toArray(), options.get(0));
+        return answer >= 0 && answer < DocumentTypes.ALL.size() ? DocumentTypes.ALL.get(answer) : null;
+    }
+
+    /**
+     * Makes a new template: of the pages of a letterhead PDF, or of an empty page.
+     *
+     * @param type What the template is for, null to let the user choose.
+     * @return The template file if it was saved, null otherwise.
+     */
+    public static Path create(Window owner, DocumentType type) {
+        String[] options = {I18n.t("template.new.letterhead"), I18n.t("template.new.blank"),
+                I18n.t("common.cancel")};
+        Object message;
+        // Without a kind: one button per kind, the first is chosen.
+        List<JRadioButton> kinds = new ArrayList<>();
+        if (type != null) {
+            message = type.text("template.new.question");
+        } else {
+            ButtonGroup group = new ButtonGroup();
+            List<Object> parts = new ArrayList<>();
+            parts.add(I18n.t("template.new.kind"));
+            for (DocumentType t : DocumentTypes.ALL) {
+                JRadioButton button = new JRadioButton(t.text("template.new.for"), kinds.isEmpty());
+                group.add(button);
+                kinds.add(button);
+                parts.add(button);
+            }
+            parts.add(" ");
+            parts.add(I18n.t("template.new.start"));
+            message = parts.toArray();
+        }
+        int answer = JOptionPane.showOptionDialog(owner, message,
+                I18n.t("template.new.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+                options, options[0]);
+        if (type == null)
+            for (int i = 0; i < kinds.size(); ++i)
+                if (kinds.get(i).isSelected())
+                    type = DocumentTypes.ALL.get(i);
+        if (answer == 1) {
+            try {
+                return show(owner, null, type.text("template.new.blankName"), BlankTemplate.letterhead(),
+                        BlankTemplate.layout(type, PageSize.A4), null);
+            } catch (IOException e) {
+                Log.exception(e);
+                return null;
+            }
+        }
+        if (answer != 0)
+            return null;
         JFileChooser chooser = new JFileChooser();
         String dir = Preferences.getInstance().getString(Preferences.USER_PREF_LAST_TEMPLATE_DIR, null);
         if (dir != null)
@@ -289,11 +487,76 @@ public final class LayoutEditorDialog extends JDialog {
         chooser.setFileFilter(new FileNameExtensionFilter("PDF", "pdf"));
         chooser.setDialogTitle(I18n.t("layoutEditor.chooseTemplate"));
         if (chooser.showOpenDialog(owner) != JFileChooser.APPROVE_OPTION)
-            return;
-        File file = chooser.getSelectedFile();
-        if (file.getParentFile() != null)
-            Preferences.getInstance().set(Preferences.USER_PREF_LAST_TEMPLATE_DIR, file.getParentFile().getAbsolutePath());
-        edit(owner, file.toPath());
+            return null;
+        File letterhead = chooser.getSelectedFile();
+        if (letterhead.getParentFile() != null)
+            Preferences.getInstance().set(Preferences.USER_PREF_LAST_TEMPLATE_DIR,
+                    letterhead.getParentFile().getAbsolutePath());
+        return create(owner, letterhead.toPath(), type);
+    }
+
+    /**
+     * Makes a new template for a kind of document of the pages of a PDF. The PDF is not changed.
+     *
+     * @return The template file if it was saved, null otherwise.
+     */
+    public static Path create(Window owner, Path letterheadFile, DocumentType type) {
+        byte[] letterhead;
+        try {
+            letterhead = TemplateFile.letterhead(Files.readAllBytes(letterheadFile), null);
+        } catch (Exception e) {
+            Log.exception(e);
+            String why = e instanceof org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
+                    ? I18n.t("template.check.encrypted") : e.getMessage();
+            JOptionPane.showMessageDialog(owner, I18n.t("layoutEditor.openFailed", why), I18n.t("layoutEditor.name"),
+                    JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+        String name = letterheadFile.getFileName().toString();
+        if (name.toLowerCase(Locale.ROOT).endsWith(".pdf"))
+            name = name.substring(0, name.length() - 4);
+        return show(owner, null, I18n.t("template.new.fileName", name), letterhead,
+                type.layout(Layout.Form.B), null);
+    }
+
+    /**
+     * Shows the editor.
+     *
+     * @param file          The template file, null for a new template.
+     * @param suggestedName The name of the file a new template is offered to be saved as.
+     * @return The template file if it was saved, null otherwise.
+     */
+    private static Path show(Window owner, Path file, String suggestedName, byte[] letterhead, Layout layout,
+                             String password) {
+        int pages;
+        PaperSetup setup;
+        try {
+            try (PDDocument doc = Loader.loadPDF(letterhead)) {
+                pages = doc.getNumberOfPages();
+            }
+            setup = new PaperSetup(layout, letterhead, BlankTemplate.isEmpty(letterhead));
+        } catch (Exception e) {
+            Log.exception(e);
+            JOptionPane.showMessageDialog(owner, I18n.t("layoutEditor.openFailed", e.getMessage()),
+                    I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+        if (pages == 0) {
+            JOptionPane.showMessageDialog(owner, I18n.t("template.check.noPages"), I18n.t("layoutEditor.name"),
+                    JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+        LayoutEditorDialog dialog = new LayoutEditorDialog(owner, file, suggestedName, letterhead, pages, setup,
+                layout, password);
+        dialog.setVisible(true);
+        return dialog.saved ? dialog.file : null;
+    }
+
+    /**
+     * The folder for file choosers: the one of the template.
+     */
+    private File folder() {
+        return file != null ? file.toAbsolutePath().getParent().toFile() : TemplateFiles.chooserDirectory();
     }
 
     // ---------------------------------------------------------------------------------------------- content
@@ -336,8 +599,34 @@ public final class LayoutEditorDialog extends JDialog {
         JPanel settings = new JPanel(new GridBagLayout());
         settings.setBorder(BorderFactory.createTitledBorder(I18n.t("layoutEditor.settings")));
         GridBagConstraints gc = constraints();
+        JButton changePaper = new JButton(I18n.t("layoutEditor.paper.change"));
+        changePaper.addActionListener(e -> changePaper(false));
+        JPanel paper = new JPanel(new BorderLayout(6, 0));
+        paper.add(paperName, BorderLayout.CENTER);
+        paper.add(changePaper, BorderLayout.EAST);
+        addRow(settings, gc, I18n.t("layoutEditor.paper"), paper);
         addRow(settings, gc, I18n.t("layoutEditor.font"), font);
         addRow(settings, gc, I18n.t("layoutEditor.continuation"), continuation);
+        JButton changeNextPaper = new JButton(I18n.t("layoutEditor.paper.change"));
+        changeNextPaper.addActionListener(e -> changePaper(true));
+        nextPaperRow.add(new JLabel(I18n.t("layoutEditor.paper.next")), BorderLayout.WEST);
+        nextPaperRow.add(nextPaperName, BorderLayout.CENTER);
+        nextPaperRow.add(changeNextPaper, BorderLayout.EAST);
+        addRow(settings, gc, null, nextPaperRow);
+        JPanel length = new JPanel(new BorderLayout(6, 0));
+        length.add(new JLabel(I18n.t("layoutEditor.foldMarks.length")), BorderLayout.CENTER);
+        length.add(foldMarkLength, BorderLayout.EAST);
+        JPanel marks = new JPanel(new BorderLayout(6, 0));
+        marks.add(foldMarks, BorderLayout.CENTER);
+        marks.add(length, BorderLayout.EAST);
+        addRow(settings, gc, I18n.t("layoutEditor.foldMarks"), marks);
+        alignValues.setToolTipText(I18n.t("layoutEditor.alignValues.tip"));
+        alignValues.addActionListener(e -> {
+            layout.alignValues = alignValues.isSelected();
+            changedSoft();
+        });
+        addRow(settings, gc, null, alignValues);
+        addRow(settings, gc, null, envelopeWindow());
         left.add(settings, BorderLayout.SOUTH);
         left.setPreferredSize(new Dimension(360, 100));
         root.add(left, BorderLayout.WEST);
@@ -354,25 +643,25 @@ public final class LayoutEditorDialog extends JDialog {
         bar.add(page1);
         bar.add(following);
         bar.addSeparator();
-        JComboBox<Integer> zoom = new JComboBox<>(java.util.Arrays.stream(ZOOMS).boxed().toArray(Integer[]::new));
-        zoom.setRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean isSelected, boolean hasFocus) {
-                int z = (Integer) value;
-                return super.getListCellRendererComponent(l, z == 0 ? I18n.t("layoutEditor.fit") : z + " %", index,
-                        isSelected, hasFocus);
-            }
-        });
-        zoom.setMaximumSize(zoom.getPreferredSize());
-        zoom.addActionListener(e -> {
-            int z = (Integer) zoom.getSelectedItem();
-            canvas.setDisplayWidth(z == 0 || canvas.getPixelsPerPoint() == 0 ? 0
-                    : (int) Math.round(pageWidthPoints() * z / 100.0));
-        });
-        bar.add(new JLabel(I18n.t("layoutEditor.zoom") + " "));
-        bar.add(zoom);
+        // The zoom like in the redaction dialog: fit the page to the window, or a step. Ctrl and the mouse wheel zoom
+        // too.
+        zoomFitButton.setToolTipText(I18n.t("zoom.fit.tip"));
+        zoomFitButton.addActionListener(e -> setZoom(0, null));
+        zoomOutButton.setToolTipText(I18n.t("zoom.out.tip"));
+        zoomOutButton.addActionListener(e -> setZoom(nextZoom(false), null));
+        zoomInButton.setToolTipText(I18n.t("zoom.in.tip"));
+        zoomInButton.addActionListener(e -> setZoom(nextZoom(true), null));
+        // Always as wide as the longest text: the other controls of the bar stay where they are.
+        zoomLabel.setPreferredSize(zoomLabel.getPreferredSize());
+        zoomLabel.setMinimumSize(zoomLabel.getPreferredSize());
+        zoomLabel.setMaximumSize(zoomLabel.getPreferredSize());
+        bar.add(zoomFitButton);
+        bar.add(zoomOutButton);
+        bar.add(zoomLabel);
+        bar.add(zoomInButton);
+        updateZoom();
         bar.addSeparator();
-        sample.setToolTipText(I18n.t("layoutEditor.sample.tip"));
+        sample.setToolTipText(type.text("layoutEditor.sample.tip"));
         sample.addActionListener(e -> {
             sampleItems.setEnabled(sample.isSelected());
             renderPreview();
@@ -380,8 +669,11 @@ public final class LayoutEditorDialog extends JDialog {
         bar.add(sample);
         sampleItems.setToolTipText(I18n.t("layoutEditor.sampleItems.tip", ITEMS_FOLLOWING_PAGES));
         sampleItems.addChangeListener(e -> previewTimer.restart());
-        bar.add(new JLabel(" " + I18n.t("layoutEditor.sampleItems") + " "));
-        bar.add(sampleItems);
+        // Without rows to choose, the sample is long enough for a following page when it is shown.
+        if (type.hasSampleItems()) {
+            bar.add(new JLabel(" " + I18n.t("layoutEditor.sampleItems") + " "));
+            bar.add(sampleItems);
+        }
         bar.addSeparator();
         JComboBox<Locale> languages = new JComboBox<>(new Locale[]{Locale.GERMAN, Locale.ENGLISH});
         languages.setRenderer(new DefaultListCellRenderer() {
@@ -402,9 +694,17 @@ public final class LayoutEditorDialog extends JDialog {
         JButton reset = new JButton(I18n.t("layoutEditor.reset"));
         reset.addActionListener(e -> {
             JPopupMenu menu = new JPopupMenu();
-            for (Layout.Form form : Layout.Form.values()) {
-                JMenuItem item = new JMenuItem(I18n.t("layoutEditor.reset." + form.name()));
-                item.addActionListener(a -> resetTo(form));
+            if (blank) {
+                PageSize blank = setup.paper(false);
+                JMenuItem item = new JMenuItem(I18n.t("layoutEditor.reset.blank", blank.format().title,
+                        I18n.t(blank.landscape() ? "wizard.template.landscape" : "wizard.template.portrait")));
+                item.addActionListener(a -> resetTo(item.getText(), BlankTemplate.layout(type, blank), blank, null));
+                menu.add(item);
+                menu.addSeparator();
+            }
+            for (DocumentType.Preset preset : type.presets()) {
+                JMenuItem item = new JMenuItem(preset.name());
+                item.addActionListener(a -> resetTo(preset.name(), preset.layout(), PageSize.A4, preset.form()));
                 menu.add(item);
             }
             menu.show(reset, 0, reset.getHeight());
@@ -412,7 +712,32 @@ public final class LayoutEditorDialog extends JDialog {
         bar.add(reset);
         bar.add(Box.createHorizontalGlue());
         center.add(bar, BorderLayout.NORTH);
-        canvasScroll.getVerticalScrollBar().setUnitIncrement(24);
+        // The wheel scrolls, with Ctrl it zooms around the mouse, like in the redaction dialog.
+        canvasScroll.setWheelScrollingEnabled(false);
+        canvasScroll.addMouseWheelListener(e -> {
+            if (e.isControlDown()) {
+                // Touchpads send small parts of a step, too.
+                if (e.getWheelRotation() == 0 || canvas.getPageBounds() == null)
+                    return;
+                int target = nextZoom(e.getWheelRotation() < 0);
+                if (target != zoom)
+                    setZoom(target, SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), canvasScroll.getViewport()));
+            } else {
+                JScrollBar scrollBar = e.isShiftDown() ? canvasScroll.getHorizontalScrollBar()
+                        : canvasScroll.getVerticalScrollBar();
+                scrollBar.setValue(scrollBar.getValue() + e.getUnitsToScroll() * 24);
+            }
+        });
+        canvasScroll.setColumnHeaderView(upperRuler);
+        canvasScroll.setRowHeaderView(leftRuler);
+        canvas.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                updateRulers();
+                // The fitted page changes with the window: so does the percent that is shown.
+                updateZoom();
+            }
+        });
         center.add(canvasScroll, BorderLayout.CENTER);
         JLabel hint = new JLabel(I18n.t("layoutEditor.hint"));
         hint.setForeground(UIManager.getColor("Label.disabledForeground"));
@@ -426,20 +751,101 @@ public final class LayoutEditorDialog extends JDialog {
         bottom.add(new JScrollPane(problemList), BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
         JButton save = new JButton(I18n.t("layoutEditor.save"));
-        save.addActionListener(e -> save());
-        JButton cancel = new JButton(I18n.t("common.cancel"));
+        save.addActionListener(e -> save(false));
+        JButton saveAs = new JButton(I18n.t("layoutEditor.saveAs"));
+        saveAs.setToolTipText(I18n.t("layoutEditor.saveAs.tip", TemplateFiles.directory()));
+        saveAs.addActionListener(e -> save(true));
+        // Closing asks if there are changes that are not saved.
+        JButton cancel = new JButton(I18n.t("common.close"));
         cancel.addActionListener(e -> cancel());
+        savedNote.setForeground(UIManager.getColor("Label.disabledForeground"));
         // Help button like in the redaction dialog.
         RoundSvgButton help = RoundSvgButton.createHelp();
         help.setToolTipText(I18n.t("common.help"));
-        help.addActionListener(e -> HelpDialog.show(this, "help.layoutEditor.text", true));
+        // The part of the kind of document is added at the end.
+        help.addActionListener(e -> HelpDialog.show(this, "help.layoutEditor.text", type.text("help.layoutEditor"),
+                true));
+        buttons.add(savedNote);
         buttons.add(help);
+        passwordButton.addActionListener(e -> changePassword());
+        showPassword();
+        buttons.add(passwordButton);
         buttons.add(save);
+        buttons.add(saveAs);
         buttons.add(cancel);
         bottom.add(buttons, BorderLayout.EAST);
         root.add(bottom, BorderLayout.SOUTH);
         getRootPane().setDefaultButton(save);
         return root;
+    }
+
+    /**
+     * The rulers are as long as the canvas and show where the page is.
+     */
+    private void updateRulers() {
+        upperRuler.revalidate();
+        upperRuler.repaint();
+        leftRuler.revalidate();
+        leftRuler.repaint();
+    }
+
+    // ---------------------------------------------------------------------------------------------- zoom
+
+    /**
+     * The zoom that is shown now in percent: the zoom, or what the fitted page is.
+     */
+    private int currentZoom() {
+        return zoom > 0 ? zoom : (int) Math.round(canvas.getScale() * canvas.getPixelsPerPoint() * 100);
+    }
+
+    /**
+     * The next zoom step, see {@link ZoomSteps}.
+     *
+     * @param bigger True for the next bigger, false for the next smaller step.
+     * @return The zoom in percent, the one that is shown now if there is no such step.
+     */
+    private int nextZoom(boolean bigger) {
+        return ZoomSteps.next(zoom, currentZoom(), ZoomSteps.largest(pageWidth, pageHeight), bigger);
+    }
+
+    /**
+     * Zooms the page. The point of the page that is below the given point stays below it.
+     *
+     * @param percent The zoom in percent, 0 to fit the page to the window.
+     * @param anchor  A point in the coordinates of the viewport, null for its center.
+     */
+    private void setZoom(int percent, Point anchor) {
+        zoom = percent;
+        canvas.setDisplayWidth(displayWidth(), anchor);
+        updateRulers();
+        updateZoom();
+        // A sharper picture is rendered if the zoom needs it, the one we have is scaled until it is there. The timer
+        // waits for the next turns of the wheel.
+        if (neededDpi() > canvas.getPixelsPerPoint() * 72 + 0.5)
+            previewTimer.restart();
+    }
+
+    /**
+     * The width of the page on the screen in pixels, 0 if it is fitted to the window.
+     */
+    private int displayWidth() {
+        return (int) Math.round(pageWidth * zoom / 100.0);
+    }
+
+    /**
+     * The resolution of the page image for the zoom.
+     */
+    private double neededDpi() {
+        return Math.max(DPI, 72.0 * zoom / 100.0);
+    }
+
+    private void updateZoom() {
+        boolean hasPage = canvas.getPageBounds() != null;
+        zoomLabel.setText(hasPage ? currentZoom() + " %" : " ");
+        zoomLabel.setToolTipText(hasPage && zoom == 0 ? I18n.t("zoom.fitted", currentZoom()) : null);
+        zoomFitButton.setEnabled(hasPage && zoom != 0);
+        zoomOutButton.setEnabled(hasPage && nextZoom(false) != zoom);
+        zoomInButton.setEnabled(hasPage && nextZoom(true) != zoom);
     }
 
     private static GridBagConstraints constraints() {
@@ -478,7 +884,99 @@ public final class LayoutEditorDialog extends JDialog {
 
     // ---------------------------------------------------------------------------------------------- settings
 
+    /**
+     * Shows the paper of page 1, and the one of the following pages if they have their own.
+     */
+    private void showPaper() {
+        showPaper(false, paperName);
+        nextPaperRow.setVisible(setup.isSeparate());
+        if (setup.isSeparate())
+            showPaper(true, nextPaperName);
+    }
+
+    private void showPaper(boolean following, JLabel name) {
+        PageSize paper = setup.paper(following);
+        Position position = setup.position(following);
+        double[] size = setup.templateSize(following);
+        NumberFormat mm = NumberFormat.getNumberInstance(I18n.getLocale());
+        mm.setMaximumFractionDigits(1);
+        name.setText(paper != null ? PaperPanel.name(paper) : I18n.t("layoutEditor.paper.template"));
+        String tip = "";
+        if (paper != null)
+            tip = I18n.t("layoutEditor.paper.size", mm.format(paper.width()), mm.format(paper.height()));
+        else if (size != null)
+            tip = I18n.t("layoutEditor.paper.size", mm.format(size[0]), mm.format(size[1]));
+        // How the letterhead is put on it.
+        if (paper != null && size != null && (following || !blank))
+            tip += "<br>" + (position != null
+                    ? I18n.t("layoutEditor.paper.isPlaced", mm.format(position.x()), mm.format(position.y()))
+                    : I18n.t("layoutEditor.paper.percent",
+                    mm.format(PageFit.of(size[0], size[1], paper, null).scale() * 100)));
+        name.setToolTipText(tip.isEmpty() ? null : "<html>" + tip + "</html>");
+    }
+
+    /**
+     * Lets the user choose the paper of page 1 or of the following pages, and how the letterhead is put on it. All
+     * elements are taken along. If the following pages have their own paper, a new one of page 1 can be for them, too.
+     */
+    private void changePaper(boolean following) {
+        PageSize paper;
+        Position position = null;
+        if (!following && blank) {
+            PaperPanel panel = new PaperPanel(null);
+            panel.setPaper(setup.paper(false));
+            if (!confirmPaper(panel, false))
+                return;
+            paper = panel.getPaper();
+        } else {
+            double[] size = setup.templateSize(following);
+            BufferedImage page;
+            try {
+                if (!following)
+                    page = render(template, 0, PREVIEW_DPI);
+                else if (layout.continuation == Layout.Continuation.PDF && layout.continuationPdf != null)
+                    page = render(layout.continuationPdf, 0, PREVIEW_DPI);
+                else
+                    page = render(template, 1, PREVIEW_DPI);
+                if (size == null)
+                    throw new IOException(I18n.t("template.check.continuationMissing"));
+            } catch (IOException e) {
+                Log.exception(e);
+                JOptionPane.showMessageDialog(this, I18n.t("layoutEditor.previewFailed", e.getMessage()),
+                        I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            PlacementPanel panel = new PlacementPanel(page, size[0], size[1], setup.paper(following),
+                    setup.position(following), note(I18n.t("layoutEditor.paper.note")));
+            if (!confirmPaper(panel, following))
+                return;
+            paper = panel.getPaper();
+            position = panel.getPosition();
+        }
+        if (Objects.equals(paper, setup.paper(following)) && Objects.equals(position, setup.position(following)))
+            return;
+        if (following) {
+            setup.setNextPaper(paper, position);
+        } else {
+            Boolean nextToo = false;
+            if (setup.isSeparate() && !setup.isNext(paper, position))
+                nextToo = PaperPanel.askNext(this, setup.paper(true));
+            if (nextToo == null)
+                return;
+            setup.setPaper(paper, position, nextToo);
+        }
+        showPaper();
+        changed();
+    }
+
+    private boolean confirmPaper(JPanel panel, boolean following) {
+        return JOptionPane.showConfirmDialog(this, panel,
+                I18n.t(following ? "layoutEditor.paper.next" : "layoutEditor.paper"), JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION;
+    }
+
     private void fillSettings() {
+        showPaper();
         updating = true;
         try {
             font.removeAllItems();
@@ -500,6 +998,15 @@ public final class LayoutEditorDialog extends JDialog {
             for (Layout.Continuation c : Layout.Continuation.values())
                 continuation.addItem(c);
             continuation.setSelectedItem(layout.continuation == null ? continuation.getItemAt(0) : layout.continuation);
+
+            foldMarks.addItem(I18n.t("layoutEditor.foldMarks.none"));
+            for (Layout.Form f : Layout.Form.values())
+                foldMarks.addItem(f);
+            foldMarks.setSelectedItem(layout.foldMarks == null ? foldMarks.getItemAt(0) : layout.foldMarks);
+            foldMarkLength.setModel(new SpinnerNumberModel(layout.foldMarkLength, Layout.MIN_FOLD_MARK,
+                    Layout.MAX_FOLD_MARK, 1.0));
+            foldMarkLength.setEnabled(layout.foldMarks != null);
+            alignValues.setSelected(layout.alignValues);
         } finally {
             updating = false;
         }
@@ -507,10 +1014,22 @@ public final class LayoutEditorDialog extends JDialog {
             @Override
             public Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean isSelected, boolean hasFocus) {
                 String text = value instanceof Layout.Continuation c ? I18n.t("layoutEditor.continuation." + c.json)
-                        + (c == Layout.Continuation.PDF && layout.continuationFile != null
-                        ? " (" + layout.continuationFile.getFileName() + ")" : "") : String.valueOf(value);
+                        : String.valueOf(value);
                 return super.getListCellRendererComponent(l, text, index, isSelected, hasFocus);
             }
+        });
+        foldMarks.setRenderer(formRenderer());
+        foldMarks.setToolTipText(I18n.t("layoutEditor.foldMarks.tip",
+                Layout.Form.A.upperFold, Layout.Form.A.lowerFold, Layout.Form.B.upperFold, Layout.Form.B.lowerFold));
+        foldMarks.addActionListener(e -> {
+            layout.foldMarks = foldMarks.getSelectedItem() instanceof Layout.Form f ? f : null;
+            foldMarkLength.setEnabled(layout.foldMarks != null);
+            changedSoft();
+        });
+        foldMarkLength.setToolTipText(I18n.t("layoutEditor.foldMarks.length.tip"));
+        foldMarkLength.addChangeListener(e -> {
+            layout.foldMarkLength = ((Number) foldMarkLength.getValue()).doubleValue();
+            changedSoft();
         });
         font.addActionListener(e -> {
             if (updating || font.getSelectedItem() == null)
@@ -522,8 +1041,9 @@ public final class LayoutEditorDialog extends JDialog {
             if (updating)
                 return;
             Object v = continuation.getSelectedItem();
+            byte[] pdf = null;
             if (v == Layout.Continuation.PDF) {
-                JFileChooser chooser = new JFileChooser(templatePath.toAbsolutePath().getParent().toFile());
+                JFileChooser chooser = new JFileChooser(folder());
                 chooser.setFileFilter(new FileNameExtensionFilter("PDF", "pdf"));
                 chooser.setDialogTitle(I18n.t("layoutEditor.continuation.choose"));
                 if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
@@ -532,48 +1052,63 @@ public final class LayoutEditorDialog extends JDialog {
                     updating = false;
                     return;
                 }
-                layout.continuationFile = chooser.getSelectedFile().toPath().toAbsolutePath();
+                try {
+                    pdf = Files.readAllBytes(chooser.getSelectedFile().toPath());
+                } catch (IOException ex) {
+                    Log.exception(ex);
+                }
             }
-            layout.continuation = v instanceof Layout.Continuation c ? c : null;
+            try {
+                setup.setContinuation(v instanceof Layout.Continuation c ? c : null, pdf);
+            } catch (IOException | RuntimeException ex) {
+                Log.exception(ex);
+                JOptionPane.showMessageDialog(this, I18n.t("layoutEditor.continuation.failed",
+                        String.valueOf(ex.getMessage())), I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+                updating = true;
+                continuation.setSelectedItem(layout.continuation == null ? continuation.getItemAt(0) : layout.continuation);
+                updating = false;
+                return;
+            }
+            showPaper();
             changed();
         });
     }
 
-    private void resetTo(Layout.Form form) {
-        if (JOptionPane.showConfirmDialog(this, I18n.t("layoutEditor.reset.question"), I18n.t("layoutEditor.name"),
-                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
+    /**
+     * Replaces the elements by those of a preset. The font, the following pages and the guides are kept, and the fold
+     * marks, too, but they change to the form of the preset: the address must be in the window of the envelope.
+     *
+     * @param size The page the preset is made for, it is fitted to the paper of this layout.
+     * @param form The form of the preset, null if it has none.
+     */
+    private void resetTo(String name, Layout preset, PageSize size, Layout.Form form) {
+        if (JOptionPane.showConfirmDialog(this, I18n.t("layoutEditor.reset.question", name),
+                I18n.t("layoutEditor.name"), JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION)
             return;
-        Layout din = Layout.din5008(form);
+        setup.fit(preset, size);
         layout.fields.clear();
-        layout.fields.addAll(din.fields);
+        layout.fields.addAll(preset.fields);
         layout.regions.clear();
-        layout.regions.addAll(din.regions);
+        layout.regions.addAll(preset.regions);
         layout.parts.clear();
-        layout.parts.addAll(din.parts);
+        layout.parts.addAll(preset.parts);
         layout.columns.clear();
-        layout.columns.addAll(din.columns);
-        layout.tableHeader = din.tableHeader;
+        layout.columns.addAll(preset.columns);
+        layout.tableHeader = preset.tableHeader;
+        layout.tableStyle = preset.tableStyle;
+        // The size of the text belongs to the size of the page.
+        if (setup.paper(false) != null)
+            layout.fontSize = preset.fontSize;
+        if (layout.foldMarks != null && form != null)
+            foldMarks.setSelectedItem(form);
         changed();
     }
 
     // ---------------------------------------------------------------------------------------------- names
 
-    /**
-     * A readable name of a field, e.g. "Verkäufer: Straße".
-     */
-    static String fieldName(String id) {
-        String label = I18n.t("print.label." + id);
-        if (label.startsWith("["))
-            return id;
-        if ((id.startsWith("seller.") || id.startsWith("buyer.")) && !id.endsWith(".name") && !id.endsWith(".address")
-                && !id.equals("seller.iban") && !id.equals("seller.bic") && !id.equals("seller.accountHolder"))
-            return I18n.t("layoutEditor.group." + id.substring(0, id.indexOf('.'))) + ": " + label;
-        return label;
-    }
-
     private String elementName(Element e) {
         return switch (e.type) {
-            case FIELD -> fieldName(e.id);
+            case FIELD -> layout.fields().name(e.id);
             case TEXT -> {
                 String t = e.text(language.getLanguage()).replace('\n', ' ');
                 yield I18n.t("layoutEditor.text") + (t.isBlank() ? "" : ": " + (t.length() > 24 ? t.substring(0, 24) + "…" : t));
@@ -585,6 +1120,8 @@ public final class LayoutEditorDialog extends JDialog {
     private String entryName(Entry e) {
         if (e.isRegion())
             return I18n.t(e.next() ? "layoutEditor.body.following" : "layoutEditor.body.page1");
+        if (e.fixed() && e.element().group != null)
+            return elementName(e.element()) + "  (" + I18n.t("layoutEditor.group.name", e.element().group) + ")";
         return elementName(e.element());
     }
 
@@ -674,10 +1211,9 @@ public final class LayoutEditorDialog extends JDialog {
         }
     }
 
-    private void selectByName(String name) {
+    private void selectElement(Element element) {
         for (int i = 0; i < entries.size(); ++i) {
-            Entry e = entries.get(i);
-            if (!e.isRegion() && !e.isHeading() && name.equals(e.element().name())) {
+            if (entries.get(i).element() == element) {
                 list.setSelectedIndex(i);
                 list.ensureIndexIsVisible(i);
                 return;
@@ -686,26 +1222,21 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     /**
-     * The menu of the elements that can be added: the fields not used on the shown page or in the body, grouped,
-     * a text and a picture.
+     * The menu of the elements that can be added: the fields, grouped, a text and a picture. A field can be added
+     * several times (the menu tells if it is used on the shown page or in the body), but the items and the totals only
+     * once.
      */
     private JPopupMenu addMenu() {
         JPopupMenu menu = new JPopupMenu();
-        String[][] groups = {
-                {"invoice", "number", "issueDate", "deliveryDate", "periodStart", "periodEnd", "buyerReference", "note",
-                        "vatExemptionReason", "lines", "totals", "page"},
-                {"payment", "dueDate", "paymentTerms", "seller.accountHolder", "seller.iban", "seller.bic"},
-                {"seller", "seller.address", "seller.name", "seller.street", "seller.zip", "seller.city", "seller.country",
-                        "seller.vatId", "seller.taxId", "seller.email", "seller.contactName", "seller.phone"},
-                {"buyer", "buyer.address", "buyer.name", "buyer.street", "buyer.zip", "buyer.city", "buyer.country",
-                        "buyer.vatId", "buyer.taxId", "buyer.email"}};
-        for (String[] group : groups) {
-            JMenu sub = new JMenu(I18n.t("layoutEditor.group." + group[0]));
-            for (int i = 1; i < group.length; ++i) {
-                String id = group[i];
-                if (isUsedHere(id))
+        FieldCatalog fields = layout.fields();
+        for (FieldCatalog.Group group : fields.groups()) {
+            JMenu sub = new JMenu(I18n.t("layoutEditor.group." + group.id()));
+            for (String id : group.fields()) {
+                boolean used = isUsedHere(id);
+                if (used && fields.field(id).placement == FieldDef.Placement.FLOWING_ONLY)
                     continue;
-                JMenuItem item = new JMenuItem(fieldName(id));
+                String name = fields.name(id);
+                JMenuItem item = new JMenuItem(used ? I18n.t("layoutEditor.addAgain", name) : name);
                 item.addActionListener(e -> addField(id));
                 sub.add(item);
             }
@@ -717,8 +1248,12 @@ public final class LayoutEditorDialog extends JDialog {
         text.addActionListener(e -> addText());
         menu.add(text);
         JMenuItem image = new JMenuItem(I18n.t("layoutEditor.addImage"));
-        image.addActionListener(e -> addImage());
+        image.addActionListener(e -> addImage(chooseImage()));
         menu.add(image);
+        JMenuItem svg = new JMenuItem(I18n.t("layoutEditor.importSvg"));
+        svg.setToolTipText(I18n.t("layoutEditor.importSvg.tip"));
+        svg.addActionListener(e -> addImage(importSvg()));
+        menu.add(svg);
         if (layout.region(next) == null) {
             menu.addSeparator();
             JMenuItem body = new JMenuItem(I18n.t(next ? "layoutEditor.body.following" : "layoutEditor.body.page1"));
@@ -745,19 +1280,20 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     /**
-     * Adds a field: into the body if it may flow and isn't fixed anywhere, otherwise fixed on the shown page.
+     * Adds a field: into the body if it may flow and isn't used anywhere, otherwise fixed on the shown page.
      */
     private void addField(String id) {
-        LayoutField f = LayoutField.of(id);
-        boolean fixedElsewhere = layout.fields.stream().anyMatch(e -> id.equals(e.id));
+        FieldDef f = layout.fields().field(id);
+        boolean used = layout.fields.stream().anyMatch(e -> id.equals(e.id))
+                || layout.parts.stream().anyMatch(e -> id.equals(e.id));
         Element e = Element.field(id);
-        if (f.placement == LayoutField.Placement.FLOWING_ONLY
-                || (f.placement == LayoutField.Placement.ANY && !fixedElsewhere)) {
+        if (f.placement == FieldDef.Placement.FLOWING_ONLY
+                || (f.placement == FieldDef.Placement.ANY && !used)) {
             layout.parts.add(insertIndex(), e);
             select(new Entry(e, false, false));
         } else {
             e.next = next;
-            e.rect = defaultRect(f.kind == LayoutField.Kind.BLOCK ? 20 : 5);
+            e.rect = defaultRect(e, 5);
             layout.fields.add(e);
             select(new Entry(e, true, next));
         }
@@ -774,8 +1310,32 @@ public final class LayoutEditorDialog extends JDialog {
         return i;
     }
 
-    private Rect defaultRect(double height) {
-        return new Rect(25, next ? 20 : 30, 70, height);
+    /**
+     * The first region of an element on the shown page. It doesn't start where another one starts: only one of them
+     * could be seen if both show the same field.
+     *
+     * @param height The height, if the element is not a block or a QR code.
+     */
+    private Rect defaultRect(Element element, double height) {
+        FieldDef field = element.field(layout.fields());
+        if (field != null && field.kind == FieldDef.Kind.BLOCK)
+            height = 20;
+        double width = 70;
+        if (element.isCode(layout.fields())) {
+            width = Element.DEFAULT_CODE_WIDTH;
+            height = Element.DEFAULT_CODE_WIDTH;
+        }
+        double x = 25;
+        double y = next ? 20 : 30;
+        for (int i = 0; i < layout.fields.size(); ++i) {
+            Element e = layout.fields.get(i);
+            if (e.next == next && e.rect.x() == x && e.rect.y() == y) {
+                y += 5;
+                // The elements before may start there.
+                i = -1;
+            }
+        }
+        return new Rect(x, y, width, height);
     }
 
     private void addText() {
@@ -788,8 +1348,12 @@ public final class LayoutEditorDialog extends JDialog {
         changed();
     }
 
-    private void addImage() {
-        LayoutImage image = chooseImage();
+    /**
+     * Adds an image element with a new picture.
+     *
+     * @param image Null if the user chose none: nothing happens.
+     */
+    private void addImage(LayoutImage image) {
         if (image == null)
             return;
         String name = "image1";
@@ -811,19 +1375,84 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     /**
+     * A message that may have text of a file: with line breaks, and never shown as HTML.
+     */
+    private static JTextArea message(String text) {
+        JTextArea area = new JTextArea(text, 0, 45);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setEditable(false);
+        area.setOpaque(false);
+        area.setFont(UIManager.getFont("Label.font"));
+        // As high as the text with this width.
+        area.setSize(area.getPreferredSize().width, Short.MAX_VALUE);
+        return area;
+    }
+
+    /**
+     * Replaces the picture of an image element, for all elements with that picture.
+     *
+     * @param image Null if the user chose none: nothing happens.
+     */
+    private void replaceImage(Element e, LayoutImage image) {
+        if (image == null)
+            return;
+        try {
+            layout.putImage(e.image, image);
+            // What was cut off belongs to the picture before. A vector picture has no resolution.
+            List<Element> all = new ArrayList<>(layout.fields);
+            all.addAll(layout.parts);
+            for (Element other : all)
+                if (e.image.equals(other.image)) {
+                    other.crop = null;
+                    if (image.isVector())
+                        other.dpi = null;
+                }
+            changed();
+            rebuildProperties();
+        } catch (Layout.LayoutException ex) {
+            JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /**
+     * Lets the user choose an SVG or SVGZ and shows the import, see {@link SvgImportDialog}.
+     *
+     * @return The PDF made of it, null if none was chosen, the user cancelled, or it can't be used (reported).
+     */
+    private LayoutImage importSvg() {
+        JFileChooser chooser = new JFileChooser(folder());
+        chooser.setFileFilter(new FileNameExtensionFilter(I18n.t("layoutEditor.svgFiles"), "svg", "svgz"));
+        chooser.setDialogTitle(I18n.t("layoutEditor.importSvg"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION)
+            return null;
+        Path file = chooser.getSelectedFile().toPath();
+        try {
+            if (Files.size(file) > SvgImport.MAX_BYTES) {
+                JOptionPane.showMessageDialog(this, I18n.t("svg.tooLarge", SvgImport.MAX_BYTES / (1024 * 1024)),
+                        I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+                return null;
+            }
+            return SvgImportDialog.show(this, file.getFileName().toString(), Files.readAllBytes(file));
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, message(ex.getMessage()), I18n.t("layoutEditor.name"),
+                    JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+    }
+
+    /**
      * Lets the user choose a PNG or JPEG. Tells that it is stored in the layout file.
      *
      * @return The picture, null if none was chosen or it can't be used (reported).
      */
     private LayoutImage chooseImage() {
-        JFileChooser chooser = new JFileChooser(templatePath.toAbsolutePath().getParent().toFile());
+        JFileChooser chooser = new JFileChooser(folder());
         chooser.setFileFilter(new FileNameExtensionFilter(I18n.t("layoutEditor.imageFiles"), "png", "jpg", "jpeg"));
         chooser.setDialogTitle(I18n.t("layoutEditor.addImage"));
         if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION)
             return null;
         Path file = chooser.getSelectedFile().toPath();
-        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-        String format = name.endsWith(".png") ? LayoutImage.PNG : LayoutImage.JPEG;
         try {
             byte[] data = Files.readAllBytes(file);
             if (data.length > Layout.MAX_IMAGE_BYTES) {
@@ -831,19 +1460,25 @@ public final class LayoutEditorDialog extends JDialog {
                         Layout.MAX_IMAGE_BYTES / (1024 * 1024)), I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
                 return null;
             }
+            LayoutImage image = LayoutImages.of(file.getFileName().toString(), data);
             JOptionPane.showMessageDialog(this, I18n.t("layoutEditor.imageStored"), I18n.t("layoutEditor.name"),
                     JOptionPane.INFORMATION_MESSAGE);
-            return new LayoutImage(format, data);
+            return image;
         } catch (IOException ex) {
-            JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, message(ex.getMessage()), I18n.t("layoutEditor.name"),
+                    JOptionPane.ERROR_MESSAGE);
             return null;
         }
     }
 
     private void removeSelected() {
         Entry e = list.getSelectedValue();
-        if (e == null)
+        if (e == null) {
+            // Several elements are selected on the page only.
+            if (canvas.getSelection().size() > 1)
+                areasRemoved(canvas.getSelection());
             return;
+        }
         if (e.isRegion())
             layout.regions.removeIf(r -> r.next() == e.next());
         else if (e.fixed())
@@ -882,9 +1517,20 @@ public final class LayoutEditorDialog extends JDialog {
 
     private void rebuildProperties() {
         properties.removeAll();
+        pictureInfo = null;
+        pictureElement = null;
         GridBagConstraints gc = constraints();
         Entry entry = list.getSelectedValue();
-        if (entry == null) {
+        if (entry == null && canvas.getSelection().size() > 1) {
+            addRow(properties, gc, null, note(I18n.t("layoutEditor.multiSelection", canvas.getSelection().size())));
+            List<Element> members = selectedElements();
+            if (members.size() > 1) {
+                JButton group = new JButton(I18n.t("layoutEditor.group.create"));
+                group.setToolTipText(I18n.t("layoutEditor.group.create.tip"));
+                group.addActionListener(a -> group(members));
+                addRow(properties, gc, null, group);
+            }
+        } else if (entry == null) {
             addRow(properties, gc, null, note(I18n.t("layoutEditor.noSelection")));
         } else if (entry.isRegion()) {
             addRow(properties, gc, null, note(I18n.t("layoutEditor.body.tip")));
@@ -900,21 +1546,21 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     private static JComponent note(String text) {
-        JLabel l = new JLabel("<html>" + text + "</html>");
+        JLabel l = new JLabel("<html><body style='width: 230px'>" + text + "</body></html>");
         l.setForeground(UIManager.getColor("Label.disabledForeground"));
         return l;
     }
 
     private void elementProperties(Entry entry, GridBagConstraints gc) {
         Element e = entry.element();
-        LayoutField field = e.field();
+        FieldDef field = e.field(layout.fields());
 
         // Where: page 1, following pages, body.
         JComboBox<String> where = new JComboBox<>(new String[]{I18n.t("layoutEditor.place.page1"),
                 I18n.t("layoutEditor.place.following"), I18n.t("layoutEditor.place.body")});
         where.setSelectedIndex(entry.fixed() ? (e.next ? 1 : 0) : 2);
-        boolean fixedOnly = field != null && field.placement == LayoutField.Placement.FIXED_ONLY;
-        boolean flowingOnly = field != null && field.placement == LayoutField.Placement.FLOWING_ONLY;
+        boolean fixedOnly = field != null && field.placement == FieldDef.Placement.FIXED_ONLY;
+        boolean flowingOnly = field != null && field.placement == FieldDef.Placement.FLOWING_ONLY;
         where.setEnabled(!flowingOnly);
         where.addActionListener(a -> {
             int w = where.getSelectedIndex();
@@ -925,8 +1571,23 @@ public final class LayoutEditorDialog extends JDialog {
             moveElement(entry, w);
         });
         addRow(properties, gc, I18n.t("layoutEditor.place"), where);
+        if (!entry.fixed())
+            spaceProperty(e, gc);
+        if (entry.fixed() && e.group != null) {
+            long others = layout.fields.stream().filter(o -> o != e && e.group.equals(o.group)).count();
+            JButton ungroup = new JButton(I18n.t("layoutEditor.group.dissolve"));
+            ungroup.setToolTipText(I18n.t("layoutEditor.group.dissolve.tip"));
+            Integer group = e.group;
+            ungroup.addActionListener(a -> ungroup(group));
+            JPanel row = new JPanel(new BorderLayout(6, 0));
+            row.add(new JLabel(I18n.t("layoutEditor.group.members", group, others)), BorderLayout.CENTER);
+            row.add(ungroup, BorderLayout.EAST);
+            addRow(properties, gc, I18n.t("layoutEditor.group"), row);
+        }
 
         if (e.type == Element.Type.TEXT) {
+            // The text a field is inserted into: the last one that was used.
+            JTextComponent[] target = new JTextComponent[1];
             for (String lang : new String[]{"de", "en"}) {
                 JTextArea area = new JTextArea(e.text.getOrDefault(lang, ""), 2, 18);
                 area.setLineWrap(true);
@@ -938,8 +1599,30 @@ public final class LayoutEditorDialog extends JDialog {
                         e.text.put(lang, area.getText());
                     changedSoft();
                 });
+                area.addFocusListener(new FocusAdapter() {
+                    @Override
+                    public void focusGained(FocusEvent event) {
+                        target[0] = area;
+                    }
+                });
+                if (target[0] == null || lang.equals(language.getLanguage()))
+                    target[0] = area;
                 addRow(properties, gc, I18n.t("layoutEditor.text." + lang), new JScrollPane(area));
             }
+            JCheckBox template = new JCheckBox(I18n.t("layoutEditor.template"), e.template);
+            template.addActionListener(a -> {
+                e.template = template.isSelected();
+                changedSoft();
+            });
+            JButton insert = new JButton(I18n.t("template.text.insert"));
+            insert.addActionListener(a -> {
+                // Without it the field would be printed as it is.
+                if (!template.isSelected())
+                    template.doClick(0);
+                FieldMenu.create(target[0], layout.fields()).show(insert, 0,
+                        insert.getHeight());
+            });
+            addTemplateRow(gc, template, insert);
         }
         if (e.type == Element.Type.IMAGE) {
             if (!entry.fixed()) {
@@ -948,23 +1631,34 @@ public final class LayoutEditorDialog extends JDialog {
                     e.width = ((Number) width.getValue()).doubleValue();
                     changedSoft();
                 });
+                width.setToolTipText(I18n.t("layoutEditor.width.tip"));
                 addRow(properties, gc, I18n.t("layoutEditor.width"), width);
             }
+            imageProperties(e, gc);
             JButton replace = new JButton(I18n.t("layoutEditor.replaceImage"));
-            replace.addActionListener(a -> {
-                LayoutImage image = chooseImage();
-                if (image == null)
-                    return;
-                try {
-                    layout.putImage(e.image, image);
-                    changed();
-                } catch (Layout.LayoutException ex) {
-                    JOptionPane.showMessageDialog(this, ex.getMessage(), I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
-                }
-            });
-            addRow(properties, gc, null, replace);
+            replace.addActionListener(a -> replaceImage(e, chooseImage()));
+            JButton replaceSvg = new JButton(I18n.t("layoutEditor.replaceSvg"));
+            replaceSvg.setToolTipText(I18n.t("layoutEditor.importSvg.tip"));
+            replaceSvg.addActionListener(a -> replaceImage(e, importSvg()));
+            JPanel replaceRow = new JPanel(new GridLayout(1, 2, 4, 0));
+            replaceRow.add(replace);
+            replaceRow.add(replaceSvg);
+            addRow(properties, gc, null, replaceRow);
         }
-        if (e.type != Element.Type.IMAGE) {
+        if (e.isCode(layout.fields())) {
+            if (!entry.fixed()) {
+                JSpinner width = new JSpinner(new SpinnerNumberModel(
+                        e.width == null ? Element.DEFAULT_CODE_WIDTH : (double) e.width, Element.MIN_CODE_WIDTH,
+                        Element.MAX_CODE_WIDTH, 1.0));
+                width.addChangeListener(c -> {
+                    e.width = ((Number) width.getValue()).doubleValue();
+                    changedSoft();
+                });
+                addRow(properties, gc, I18n.t("layoutEditor.width"), width);
+            }
+            addRow(properties, gc, null, note(I18n.t("layoutEditor.code.tip")));
+        }
+        if (e.type != Element.Type.IMAGE && !e.isCode(layout.fields())) {
             JSpinner size = new JSpinner(new SpinnerNumberModel((double) (e.size != null ? e.size : layout.fontSize),
                     5.0, 36.0, 0.5));
             size.addChangeListener(c -> {
@@ -994,7 +1688,7 @@ public final class LayoutEditorDialog extends JDialog {
             changedSoft();
         });
         addRow(properties, gc, I18n.t("layoutEditor.align"), align);
-        if (field == LayoutField.SELLER_ADDRESS || field == LayoutField.BUYER_ADDRESS) {
+        if (field != null && field.joinable) {
             JCheckBox single = new JCheckBox(I18n.t("layoutEditor.singleLine"), e.singleLine);
             single.addActionListener(a -> {
                 e.singleLine = single.isSelected();
@@ -1002,22 +1696,284 @@ public final class LayoutEditorDialog extends JDialog {
             });
             addRow(properties, gc, null, single);
         }
-        if (field == LayoutField.LINES) {
+        if (field != null && field.style == FieldDef.Style.TABLE) {
             JCheckBox header = new JCheckBox(I18n.t("layoutEditor.tableHeader"), layout.tableHeader);
             header.addActionListener(a -> {
                 layout.tableHeader = header.isSelected();
                 changedSoft();
             });
             addRow(properties, gc, null, header);
+            tableProperties(gc);
         }
-        if (e.type == Element.Type.FIELD && field != null)
+        if (field != null && field.style == FieldDef.Style.SUMS) {
+            JSpinner line = lineSpinner(layout.tableStyle.totalsLine);
+            line.addChangeListener(c -> {
+                layout.tableStyle.totalsLine = ((Number) line.getValue()).floatValue();
+                changedSoft();
+            });
+            addRow(properties, gc, I18n.t("layoutEditor.table.totalsLine"), line);
+        }
+        if (e.type == Element.Type.FIELD && field != null && !e.isCode(layout.fields()))
             labelProperties(entry, field, gc);
         JButton remove = new JButton(I18n.t("layoutEditor.removeElement"));
         remove.addActionListener(a -> removeSelected());
         addRow(properties, gc, null, remove);
     }
 
-    private void labelProperties(Entry entry, LayoutField field, GridBagConstraints gc) {
+    /**
+     * How a picture is turned, how opaque it is and what is cut off.
+     */
+    private void imageProperties(Element e, GridBagConstraints gc) {
+        JSpinner rotation = new JSpinner(new SpinnerNumberModel(e.rotation, -180.0, 180.0, 1.0));
+        rotation.setToolTipText(I18n.t("layoutEditor.rotation.tip"));
+        rotation.addChangeListener(c -> {
+            e.rotation = ((Number) rotation.getValue()).doubleValue();
+            changedSoft();
+        });
+        JButton quarter = new JButton("+90°");
+        quarter.setToolTipText(I18n.t("layoutEditor.rotation.quarter.tip"));
+        quarter.addActionListener(a -> rotation.setValue(Element.normalizedRotation(e.rotation + 90)));
+        JPanel row = new JPanel(new BorderLayout(6, 0));
+        row.add(rotation, BorderLayout.CENTER);
+        row.add(quarter, BorderLayout.EAST);
+        addRow(properties, gc, I18n.t("layoutEditor.rotation"), row);
+
+        JSpinner opacity = new JSpinner(new SpinnerNumberModel(e.opacity, Element.MIN_OPACITY, 100, 5));
+        opacity.setToolTipText(I18n.t("layoutEditor.opacity.tip"));
+        opacity.addChangeListener(c -> {
+            e.opacity = (Integer) opacity.getValue();
+            changedSoft();
+        });
+        addRow(properties, gc, I18n.t("layoutEditor.opacity"), opacity);
+
+        if (!isVector(e))
+            addRow(properties, gc, I18n.t("layoutEditor.dpi"), resolution(e));
+        pictureInfo = new JLabel();
+        pictureInfo.setForeground(UIManager.getColor("Label.disabledForeground"));
+        pictureElement = e;
+        showPictureInfo();
+        addRow(properties, gc, null, pictureInfo);
+
+        JButton crop = new JButton(I18n.t("layoutEditor.crop"));
+        crop.setToolTipText(I18n.t("layoutEditor.crop.tip"));
+        crop.addActionListener(a -> cropImage(e));
+        addRow(properties, gc, null, crop);
+    }
+
+    private boolean isVector(Element e) {
+        LayoutImage image = layout.images.get(e.image);
+        return image != null && image.isVector();
+    }
+
+    private JComboBox<Integer> resolution(Element e) {
+        // Null is the original resolution.
+        JComboBox<Integer> dpi = new JComboBox<>(new Integer[]{null, 300, 200, 150, 100});
+        if (e.dpi != null && ((DefaultComboBoxModel<Integer>) dpi.getModel()).getIndexOf(e.dpi) < 0)
+            dpi.addItem(e.dpi);
+        dpi.setSelectedItem(e.dpi);
+        dpi.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean isSelected, boolean hasFocus) {
+                return super.getListCellRendererComponent(l, value == null ? I18n.t("layoutEditor.dpi.original")
+                        : value + " dpi", index, isSelected, hasFocus);
+            }
+        });
+        dpi.setToolTipText(I18n.t("layoutEditor.dpi.tip"));
+        dpi.addActionListener(a -> {
+            e.dpi = (Integer) dpi.getSelectedItem();
+            changedSoft();
+        });
+        return dpi;
+    }
+
+    /**
+     * Shows how much the selected picture takes in the document of the preview, nothing if it isn't in it.
+     */
+    private void showPictureInfo() {
+        if (pictureInfo == null)
+            return;
+        String text = " ";
+        for (PictureSize p : pictures)
+            if (p.name().equals(pictureElement.image) && Objects.equals(p.crop(), pictureElement.crop)) {
+                if (isVector(pictureElement)) {
+                    text = I18n.t("layoutEditor.vector", kilobytes(p.bytes()));
+                    break;
+                }
+                text = "<html>" + I18n.t("layoutEditor.dpi.size", String.valueOf(p.width()),
+                        String.valueOf(p.height()), kilobytes(p.bytes()));
+                if (p.embeddedWidth() < p.width())
+                    text += "<br>" + I18n.t("layoutEditor.dpi.reduced", String.valueOf(p.embeddedWidth()),
+                            String.valueOf(p.embeddedHeight()), kilobytes(p.embeddedBytes()));
+                else if (pictureElement.dpi != null)
+                    text += "<br>" + I18n.t("layoutEditor.dpi.unchanged");
+                text += "</html>";
+            }
+        pictureInfo.setText(text);
+    }
+
+    private static String kilobytes(long bytes) {
+        return String.valueOf((bytes + 1023) / 1024);
+    }
+
+    private void cropImage(Element e) {
+        LayoutImage image = layout.images.get(e.image);
+        if (image == null) {
+            JOptionPane.showMessageDialog(this, I18n.t("template.check.missingImage", e.name()),
+                    I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        try {
+            BufferedImage picture = LayoutImages.preview(image);
+            Crop crop = CropDialog.show(this, picture, e.crop);
+            if (!Objects.equals(crop, e.crop)) {
+                e.crop = crop;
+                changedSoft();
+            }
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this, I18n.t("template.fit.image", e.name(), ex.getMessage()),
+                    I18n.t("layoutEditor.name"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /**
+     * The check box to fill in the fields of a text, and the button to insert one.
+     */
+    private void addTemplateRow(GridBagConstraints gc, JCheckBox template, JButton insert) {
+        template.setToolTipText(I18n.t("layoutEditor.template.tip"));
+        insert.setToolTipText(I18n.t("template.text.insert.tip"));
+        // The selection in the text is replaced, so it must stay visible.
+        insert.setFocusable(false);
+        addRow(properties, gc, null, optionRow(template, insert));
+    }
+
+    /**
+     * The space above an element of the body: the default, or its own one.
+     */
+    private void spaceProperty(Element e, GridBagConstraints gc) {
+        JCheckBox own = new JCheckBox(I18n.t("layoutEditor.space"), e.spaceBefore != null);
+        own.setToolTipText(I18n.t("layoutEditor.space.tip", Element.DEFAULT_SPACE));
+        JSpinner space = new JSpinner(new SpinnerNumberModel(
+                e.spaceBefore != null ? (double) e.spaceBefore : Element.DEFAULT_SPACE, 0.0, Element.MAX_SPACE, 0.5));
+        // Without an own space it would show a wrong value: the default depends on the element before.
+        space.setVisible(own.isSelected());
+        own.addActionListener(a -> {
+            if (own.isSelected())
+                e.spaceBefore = ((Number) space.getValue()).doubleValue();
+            else
+                e.spaceBefore = null;
+            space.setVisible(own.isSelected());
+            changedSoft();
+        });
+        space.addChangeListener(c -> {
+            // A typed value is also taken over when the field loses the focus because it was switched off.
+            if (!own.isSelected())
+                return;
+            e.spaceBefore = ((Number) space.getValue()).doubleValue();
+            changedSoft();
+        });
+        addRow(properties, gc, null, optionRow(own, space));
+    }
+
+    /**
+     * The lines and backgrounds of the table of items.
+     */
+    private void tableProperties(GridBagConstraints gc) {
+        TableStyle style = layout.tableStyle;
+        JSpinner headerLine = lineSpinner(style.headerLine);
+        headerLine.addChangeListener(c -> {
+            style.headerLine = ((Number) headerLine.getValue()).floatValue();
+            changedSoft();
+        });
+        addRow(properties, gc, I18n.t("layoutEditor.table.headerLine"), headerLine);
+        JSpinner rowLine = lineSpinner(style.rowLine);
+        rowLine.addChangeListener(c -> {
+            style.rowLine = ((Number) rowLine.getValue()).floatValue();
+            changedSoft();
+        });
+        addRow(properties, gc, I18n.t("layoutEditor.table.rowLine"), rowLine);
+        JSpinner endLine = lineSpinner(style.endLine);
+        endLine.setToolTipText(I18n.t("layoutEditor.table.endLine.tip"));
+        endLine.addChangeListener(c -> {
+            style.endLine = ((Number) endLine.getValue()).floatValue();
+            changedSoft();
+        });
+        addRow(properties, gc, I18n.t("layoutEditor.table.endLine"), endLine);
+
+        JCheckBox headerBackground = new JCheckBox(I18n.t("layoutEditor.table.headerBackground"),
+                style.headerBackground != null);
+        JButton headerColor = new JButton(I18n.t("layoutEditor.table.color"));
+        headerColor.setEnabled(style.headerBackground != null);
+        headerBackground.addActionListener(a -> {
+            style.headerBackground = headerBackground.isSelected() ? TableStyle.DEFAULT_BACKGROUND : null;
+            headerColor.setEnabled(headerBackground.isSelected());
+            changedSoft();
+        });
+        headerColor.addActionListener(a -> {
+            style.headerBackground = chooseBackground(style.headerBackground);
+            changedSoft();
+        });
+        addRow(properties, gc, null, optionRow(headerBackground, headerColor));
+
+        JCheckBox rowBackground = new JCheckBox(I18n.t("layoutEditor.table.rowBackground"),
+                style.rowBackground != null);
+        JButton rowColor = new JButton(I18n.t("layoutEditor.table.color"));
+        rowColor.setEnabled(style.rowBackground != null);
+        JCheckBox alternate = new JCheckBox(I18n.t("layoutEditor.table.alternate"), style.alternate);
+        alternate.setEnabled(style.rowBackground != null);
+        rowBackground.addActionListener(a -> {
+            style.rowBackground = rowBackground.isSelected() ? TableStyle.DEFAULT_BACKGROUND : null;
+            rowColor.setEnabled(rowBackground.isSelected());
+            alternate.setEnabled(rowBackground.isSelected());
+            changedSoft();
+        });
+        rowColor.addActionListener(a -> {
+            style.rowBackground = chooseBackground(style.rowBackground);
+            changedSoft();
+        });
+        alternate.addActionListener(a -> {
+            style.alternate = alternate.isSelected();
+            changedSoft();
+        });
+        addRow(properties, gc, null, optionRow(rowBackground, rowColor));
+        addRow(properties, gc, null, alternate);
+
+        JSpinner overhang = new JSpinner(new SpinnerNumberModel(style.overhang, 0.0, TableStyle.MAX_OVERHANG, 0.5));
+        overhang.setToolTipText(I18n.t("layoutEditor.table.overhang.tip"));
+        overhang.addChangeListener(c -> {
+            style.overhang = ((Number) overhang.getValue()).doubleValue();
+            changedSoft();
+        });
+        addRow(properties, gc, I18n.t("layoutEditor.table.overhang"), overhang);
+    }
+
+    /**
+     * A field for the width of a line in points. The value is rounded, 0.6f would be 0.6000000238418579.
+     */
+    private static JSpinner lineSpinner(float width) {
+        JSpinner spinner = new JSpinner(new SpinnerNumberModel(Math.round(width * 100) / 100.0, 0.0,
+                TableStyle.MAX_LINE, 0.1));
+        spinner.setToolTipText(I18n.t("layoutEditor.table.line.tip"));
+        return spinner;
+    }
+
+    private static JComponent optionRow(JCheckBox on, JComponent setting) {
+        JPanel row = new JPanel(new BorderLayout(6, 0));
+        row.add(on, BorderLayout.CENTER);
+        row.add(setting, BorderLayout.EAST);
+        return row;
+    }
+
+    /**
+     * Lets the user choose a colour.
+     *
+     * @return The colour (always opaque), the current one if the user cancelled.
+     */
+    private Color chooseBackground(Color current) {
+        Color chosen = JColorChooser.showDialog(this, I18n.t("layoutEditor.table.colorTitle"), current);
+        return chosen == null ? current : new Color(chosen.getRGB());
+    }
+
+    private void labelProperties(Entry entry, FieldDef field, GridBagConstraints gc) {
         Element e = entry.element();
         JLabel caption = new JLabel(I18n.t("layoutEditor.label"));
         caption.setFont(caption.getFont().deriveFont(Font.BOLD));
@@ -1029,7 +1985,7 @@ public final class LayoutEditorDialog extends JDialog {
         gc.gridy++;
         gc.gridwidth = 1;
 
-        JCheckBox shown = new JCheckBox(I18n.t("layoutEditor.label.shown"), e.isLabelShown());
+        JCheckBox shown = new JCheckBox(I18n.t("layoutEditor.label.shown"), e.isLabelShown(layout.fields()));
         shown.setToolTipText(I18n.t("layoutEditor.label.shown.tip"));
         shown.addActionListener(a -> {
             // Added again: with the default text at the default place.
@@ -1037,18 +1993,31 @@ public final class LayoutEditorDialog extends JDialog {
             changed();
         });
         addRow(properties, gc, null, shown);
-        if (!e.isLabelShown())
+        if (!e.isLabelShown(layout.fields()))
             return;
         JTextField text = new JTextField(e.label != null && e.label.text != null ? e.label.text : "", 14);
         if (e.type == Element.Type.FIELD)
             text.putClientProperty("JTextField.placeholderText",
-                    com.bw.pdfixit.template.Overlay.defaultLabel(e.id, language));
-        text.setToolTipText(I18n.t("layoutEditor.label.text.tip", com.bw.pdfixit.template.Overlay.defaultLabel(e.id, language)));
+                    layout.fields().label(e.id, language));
+        text.setToolTipText(I18n.t("layoutEditor.label.text.tip",
+                layout.fields().label(e.id, language)));
         onChange(text, () -> {
             label(e).text = text.getText().isBlank() ? null : text.getText();
             changedSoft();
         });
         addRow(properties, gc, I18n.t("layoutEditor.label.text"), text);
+        JCheckBox template = new JCheckBox(I18n.t("layoutEditor.template"), e.label != null && e.label.template);
+        template.addActionListener(a -> {
+            label(e).template = template.isSelected();
+            changedSoft();
+        });
+        JButton insert = new JButton(I18n.t("template.text.insert"));
+        insert.addActionListener(a -> {
+            if (!template.isSelected())
+                template.doClick(0);
+            FieldMenu.create(text, layout.fields()).show(insert, 0, insert.getHeight());
+        });
+        addTemplateRow(gc, template, insert);
         if (entry.fixed()) {
             JCheckBox own = new JCheckBox(I18n.t("layoutEditor.label.own"), e.label != null && e.label.rect != null);
             own.setToolTipText(I18n.t("layoutEditor.label.own.tip"));
@@ -1064,7 +2033,13 @@ public final class LayoutEditorDialog extends JDialog {
                 changed();
             });
             addRow(properties, gc, null, own);
-        } else if (field.kind == LayoutField.Kind.LINE || e.singleLine) {
+            if (e.type == Element.Type.FIELD && !e.isCode(layout.fields())) {
+                JButton asText = new JButton(I18n.t("layoutEditor.label.asText"));
+                asText.setToolTipText(I18n.t("layoutEditor.label.asText.tip"));
+                asText.addActionListener(a -> labelsToTexts(e));
+                addRow(properties, gc, null, asText);
+            }
+        } else if (field.kind == FieldDef.Kind.LINE || field.kind == FieldDef.Kind.PAGE || e.singleLine) {
             JComboBox<Label.Position> position = new JComboBox<>(Label.Position.values());
             position.setRenderer(new DefaultListCellRenderer() {
                 @Override
@@ -1093,11 +2068,27 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     /**
+     * Replaces the label of a fixed field (and of the fields of its column) by text elements, see
+     * {@link com.bw.pdfixit.template.Overlay#labelsToTexts}. The field stays selected; its group moves with it.
+     */
+    private void labelsToTexts(Element e) {
+        try {
+            List<Element> texts = com.bw.pdfixit.template.Overlay.labelsToTexts(layout, e);
+            if (texts.isEmpty())
+                return;
+        } catch (IOException ex) {
+            Log.exception(ex);
+            return;
+        }
+        changed();
+    }
+
+    /**
      * The label of a field, created with the defaults if the layout has none.
      */
-    private static Label label(Element e) {
+    private Label label(Element e) {
         if (e.label == null)
-            e.label = new Label(e.isLabelShown());
+            e.label = new Label(e.isLabelShown(layout.fields()));
         return e.label;
     }
 
@@ -1120,8 +2111,9 @@ public final class LayoutEditorDialog extends JDialog {
             boolean wasNext = next;
             next = where == 1;
             e.next = next;
+            e.spaceBefore = null;
             if (e.rect == null)
-                e.rect = defaultRect(e.field() != null && e.field().kind == LayoutField.Kind.BLOCK ? 20 : 8);
+                e.rect = defaultRect(e, 8);
             next = wasNext;
             layout.fields.add(e);
         }
@@ -1150,9 +2142,59 @@ public final class LayoutEditorDialog extends JDialog {
 
     // ---------------------------------------------------------------------------------------------- page
 
+    /**
+     * The check box and the form of the envelope window. Only a help on the screen: it is remembered for the user, not
+     * in the template, and never printed.
+     */
+    private JComponent envelopeWindow() {
+        Preferences prefs = Preferences.getInstance();
+        envelope.setSelected(prefs.getBoolean(Preferences.USER_PREF_ENVELOPE_WINDOW, false));
+        envelope.setToolTipText(I18n.t("layoutEditor.envelope.tip"));
+        envelopeForm.setSelectedItem("A".equals(prefs.getString(Preferences.USER_PREF_ENVELOPE_FORM, null))
+                ? Layout.Form.A : Layout.Form.B);
+        envelopeForm.setRenderer(formRenderer());
+        envelopeForm.setToolTipText(I18n.t("layoutEditor.envelope.form.tip", Layout.Form.A.addressTop,
+                Layout.Form.B.addressTop));
+        envelope.addActionListener(e -> {
+            prefs.set(Preferences.USER_PREF_ENVELOPE_WINDOW, envelope.isSelected());
+            showEnvelopeWindow();
+        });
+        envelopeForm.addActionListener(e -> {
+            prefs.set(Preferences.USER_PREF_ENVELOPE_FORM, ((Layout.Form) envelopeForm.getSelectedItem()).name());
+            showEnvelopeWindow();
+        });
+        showEnvelopeWindow();
+        JPanel row = new JPanel(new BorderLayout(6, 0));
+        row.add(envelope, BorderLayout.CENTER);
+        row.add(envelopeForm, BorderLayout.EAST);
+        return row;
+    }
+
+    private void showEnvelopeWindow() {
+        envelopeForm.setEnabled(envelope.isSelected());
+        canvas.setEnvelopeWindow(envelope.isSelected() ? (Layout.Form) envelopeForm.getSelectedItem() : null);
+    }
+
+    /**
+     * Shows a form of DIN 5008 as "Form A", other values as they are.
+     */
+    private static DefaultListCellRenderer formRenderer() {
+        return new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean isSelected,
+                                                          boolean hasFocus) {
+                String text = value instanceof Layout.Form f ? I18n.t("layoutEditor.foldMarks.form", f.name())
+                        : String.valueOf(value);
+                return super.getListCellRendererComponent(l, text, index, isSelected, hasFocus);
+            }
+        };
+    }
+
     private void showPage(boolean following) {
         if (next == following)
             return;
+        // The selected regions are on the other page.
+        canvas.select(-1);
         next = following;
         // Also when the page is changed by selecting an element of the other page.
         (following ? this.following : page1).setSelected(true);
@@ -1162,16 +2204,14 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     /**
-     * The width of the shown page in points (A4 until the first image is there).
-     */
-    private double pageWidthPoints() {
-        return pageWidth;
-    }
-
-    /**
      * Shows the regions of the layout on the shown page, and the labels and flowing parts the last preview drew.
      */
     private void rebuildAreas() {
+        // The same regions stay selected, also if their indices change. If one of them is gone, none is.
+        List<Shown> selected = new ArrayList<>();
+        for (int i : canvas.getSelection())
+            if (i < shown.size())
+                selected.add(shown.get(i));
         shown.clear();
         List<ViewArea> areas = new ArrayList<>();
         List<LayoutCanvas.Kind> kinds = new ArrayList<>();
@@ -1184,7 +2224,7 @@ public final class LayoutEditorDialog extends JDialog {
             if (e.next != next || e.rect == null)
                 continue;
             add(areas, kinds, names, new Shown(LayoutCanvas.Kind.FIELD, e, null), e.rect.toPoints(), elementName(e));
-            if (e.isLabelShown() && e.label != null && e.label.rect != null)
+            if (e.isLabelShown(layout.fields()) && e.label != null && e.label.rect != null)
                 add(areas, kinds, names, new Shown(LayoutCanvas.Kind.LABEL_RECT, e, null), e.label.rect.toPoints(),
                         I18n.t("layoutEditor.label") + ": " + elementName(e));
         }
@@ -1204,12 +2244,95 @@ public final class LayoutEditorDialog extends JDialog {
             String name = p.label() ? I18n.t("layoutEditor.label") + ": " + elementName(e) : elementName(e);
             add(areas, kinds, names, new Shown(kind, e, p.area()), p.area(), name);
         }
+        List<Integer> selection = new ArrayList<>();
+        for (Shown s : selected)
+            for (int i = 0; i < shown.size(); ++i)
+                if (shown.get(i).kind() == s.kind() && shown.get(i).element() == s.element())
+                    selection.add(i);
+        if (selection.size() != selected.size())
+            selection.clear();
         updating = true;
         try {
             canvas.setRegions(areas, kinds, names);
+            canvas.setSelection(selection);
+            canvas.setGuides(layout.guides, next);
         } finally {
             updating = false;
         }
+        updateCompanions();
+        // The properties told that several were selected.
+        if (selected.size() > 1 && selection.isEmpty())
+            rebuildProperties();
+    }
+
+    // ---------------------------------------------------------------------------------------------- groups
+
+    /**
+     * The other elements of the group of the selected one move with it on the page.
+     */
+    private void updateCompanions() {
+        List<Integer> companions = new ArrayList<>();
+        int i = canvas.getSelected();
+        if (i >= 0 && i < shown.size() && shown.get(i).kind() == LayoutCanvas.Kind.FIELD) {
+            Integer group = shown.get(i).element().group;
+            for (int k = 0; group != null && k < shown.size(); ++k)
+                if (k != i && shown.get(k).kind() == LayoutCanvas.Kind.FIELD
+                        && group.equals(shown.get(k).element().group))
+                    companions.add(k);
+        }
+        canvas.setCompanions(companions);
+    }
+
+    /**
+     * The elements of the page that are selected on the canvas, without the body and the labels.
+     */
+    private List<Element> selectedElements() {
+        List<Element> result = new ArrayList<>();
+        for (int i : canvas.getSelection())
+            if (i < shown.size() && shown.get(i).kind() == LayoutCanvas.Kind.FIELD
+                    && !result.contains(shown.get(i).element()))
+                result.add(shown.get(i).element());
+        return result;
+    }
+
+    /**
+     * Puts elements into a new group; the groups they were in join it.
+     */
+    private void group(List<Element> members) {
+        int id = 1;
+        Set<Integer> joined = new HashSet<>();
+        for (Element e : layout.fields) {
+            if (e.group != null)
+                id = Math.max(id, e.group + 1);
+            if (e.group != null && members.contains(e))
+                joined.add(e.group);
+        }
+        for (Element e : layout.fields)
+            if (members.contains(e) || (e.group != null && joined.contains(e.group)))
+                e.group = id;
+        changed();
+    }
+
+    private void ungroup(Integer group) {
+        for (Element e : layout.fields)
+            if (group.equals(e.group))
+                e.group = null;
+        changed();
+    }
+
+    /**
+     * A group needs two elements on the page; a flowing element is in none.
+     */
+    private void cleanGroups() {
+        for (Element e : layout.parts)
+            e.group = null;
+        Map<Integer, Integer> members = new HashMap<>();
+        for (Element e : layout.fields)
+            if (e.group != null)
+                members.merge(e.group, 1, Integer::sum);
+        for (Element e : layout.fields)
+            if (e.group != null && members.get(e.group) < 2)
+                e.group = null;
     }
 
     private void add(List<ViewArea> areas, List<LayoutCanvas.Kind> kinds, List<String> names, Shown s,
@@ -1245,17 +2368,20 @@ public final class LayoutEditorDialog extends JDialog {
             case LABEL_RECT -> label(e).rect = toRect(area);
             case LABEL_PLACED -> {
                 // The label leaves the region of its field: it gets its own rectangle, a little wider than the text.
-                Rectangle2D r = new Rectangle2D.Double(area.getX(), area.getY() - 1, area.getWidth() + Rect.toPoints(2),
+                // Its text starts at the upper left corner, so it stays where it was dropped (or has snapped).
+                Rectangle2D r = new Rectangle2D.Double(area.getX(), area.getY(), area.getWidth() + Rect.toPoints(2),
                         area.getHeight() + 2);
                 label(e).rect = toRect(r);
             }
             case FLOW_LABEL -> {
-                if (e.field() == LayoutField.LINES || e.field() == LayoutField.TOTALS)
+                FieldDef f = e.field(layout.fields());
+                if (f != null && f.kind == FieldDef.Kind.TABLE)
                     break;
                 Label l = label(e);
                 l.dx = mm(Rect.toPoints(l.dx) + area.getX() - s.drawn().getX());
                 double dy = area.getY() - s.drawn().getY();
-                boolean line = e.field() != null && (e.field().kind == LayoutField.Kind.LINE || e.singleLine);
+                boolean line = f != null && (f.kind == FieldDef.Kind.LINE || f.kind == FieldDef.Kind.PAGE
+                        || e.singleLine);
                 if (line && dy < -s.drawn().getHeight() / 2)
                     l.position = Label.Position.ABOVE;
                 else if (line && dy > s.drawn().getHeight() / 2)
@@ -1269,17 +2395,57 @@ public final class LayoutEditorDialog extends JDialog {
     }
 
     /**
+     * Several regions of the canvas were moved together. All are moved by the same rounded distance, so their
+     * distances to each other don't change.
+     *
+     * @param dx The distance in points.
+     */
+    private void areasMoved(List<Integer> indices, double dx, double dy) {
+        double x = mm(dx), y = mm(dy);
+        for (int index : indices) {
+            if (index >= shown.size())
+                continue;
+            Shown s = shown.get(index);
+            Element e = s.element();
+            switch (s.kind()) {
+                case BODY -> {
+                    Rect r = moved(layout.region(next).rect(), x, y);
+                    layout.regions.removeIf(region -> region.next() == next);
+                    layout.regions.add(new Region(next, r));
+                }
+                case FIELD -> e.rect = moved(e.rect, x, y);
+                case LABEL_RECT -> e.label.rect = moved(e.label.rect, x, y);
+                default -> {
+                    // The others have no rectangle of their own, they can't be selected together.
+                }
+            }
+        }
+        changed();
+    }
+
+    private static Rect moved(Rect r, double x, double y) {
+        return new Rect(Math.round((r.x() + x) * 100) / 100.0, Math.round((r.y() + y) * 100) / 100.0, r.width(),
+                r.height());
+    }
+
+    /**
      * Delete on a region of the canvas: an element is removed, a label is deleted.
      */
     private void areaRemoved(int index) {
-        if (index < 0 || index >= shown.size())
-            return;
-        Shown s = shown.get(index);
-        switch (s.kind()) {
-            case BODY -> layout.regions.removeIf(r -> r.next() == next);
-            case FIELD -> layout.fields.remove(s.element());
-            case LABEL_RECT, LABEL_PLACED, FLOW_LABEL -> s.element().label = new Label(false);
-            case FLOW_VALUE -> layout.parts.remove(s.element());
+        areasRemoved(List.of(index));
+    }
+
+    private void areasRemoved(List<Integer> indices) {
+        for (int index : indices) {
+            if (index < 0 || index >= shown.size())
+                continue;
+            Shown s = shown.get(index);
+            switch (s.kind()) {
+                case BODY -> layout.regions.removeIf(r -> r.next() == next);
+                case FIELD -> layout.fields.remove(s.element());
+                case LABEL_RECT, LABEL_PLACED, FLOW_LABEL -> s.element().label = new Label(false);
+                case FLOW_VALUE -> layout.parts.remove(s.element());
+            }
         }
         canvas.select(-1);
         changed();
@@ -1291,7 +2457,9 @@ public final class LayoutEditorDialog extends JDialog {
      * A change of the structure: the list, the areas and the preview are made again.
      */
     private void changed() {
+        cleanGroups();
         dirty = true;
+        savedNote.setText("");
         rebuildList();
         placements = List.of();
         rebuildAreas();
@@ -1303,12 +2471,31 @@ public final class LayoutEditorDialog extends JDialog {
      */
     private void changedSoft() {
         dirty = true;
+        savedNote.setText("");
         list.repaint();
         rebuildAreas();
         previewTimer.restart();
     }
 
-    private record Rendered(BufferedImage image, List<Placement> placements, List<Problem> problems) {
+    /**
+     * @param layout The copy of the layout that was checked and printed, the problems refer to its elements.
+     */
+    private record Rendered(BufferedImage image, List<Placement> placements, List<PictureSize> pictures,
+                            List<Problem> problems, Layout layout) {
+    }
+
+    /**
+     * The problem with the element of the edited layout instead of the one of the copy.
+     *
+     * @param copy   The copy of the layout.
+     * @param fields The elements of {@link Layout#fields} when the copy was made.
+     * @param parts  The elements of {@link Layout#parts} when the copy was made.
+     */
+    private static Problem withEdited(Problem p, Layout copy, List<Element> fields, List<Element> parts) {
+        int field = copy.fields.indexOf(p.source());
+        int part = copy.parts.indexOf(p.source());
+        Element element = field >= 0 ? fields.get(field) : part >= 0 ? parts.get(part) : null;
+        return new Problem(p.severity(), p.message(), p.element(), p.page(), element);
     }
 
     /**
@@ -1333,41 +2520,48 @@ public final class LayoutEditorDialog extends JDialog {
     private boolean spinnerHadFocus;
 
     /**
-     * Renders the shown page in the background: with the sample invoice, or the template page alone.
+     * Renders the shown page in the background: with the sample, or the template page alone.
      */
     private void renderPreview() {
         previewTimer.stop();
         final int gen = ++generation;
-        final byte[] json = layout.toJson(null);
+        final byte[] json = layout.toJson();
+        final List<Element> fields = List.copyOf(layout.fields);
+        final List<Element> parts = List.copyOf(layout.parts);
         final boolean following = next;
         final boolean withSample = sample.isSelected();
         final int count = (Integer) sampleItems.getValue();
         final Locale lang = language;
+        final double dpi = neededDpi();
+        final boolean withPassword = password != null;
         setRendering(true);
         new SwingWorker<Rendered, Void>() {
             @Override
             protected Rendered doInBackground() throws Exception {
-                Layout copy = Layout.fromJson(json, null);
-                List<Problem> found = new ArrayList<>(TemplateCheck.check(template, copy));
+                Layout copy = Layout.fromJson(json);
+                List<Problem> found = new ArrayList<>(type.check(template, copy));
                 if (copy.region(true) == null && !copy.parts.isEmpty())
                     found.add(new Problem(Problem.Severity.INFO, I18n.t("layoutEditor.body.derived"), null));
+                // A picture may be a signature: anyone who has the file could use it.
+                if (!withPassword && !copy.images.isEmpty())
+                    found.add(new Problem(Problem.Severity.INFO, I18n.t("template.password.hint"), null));
                 // The preview needs a following page even if the user hasn't chosen its source yet.
                 if (copy.continuation == null && templatePages < 2)
                     copy.continuation = Layout.Continuation.PAGE1;
                 if (!withSample)
-                    return new Rendered(templatePage(copy, following), List.of(), found);
-                InvoiceContent content = InvoiceRenderer.content(
-                        SampleInvoice.create(following ? Math.max(count, ITEMS_FOLLOWING_PAGES) : count), lang);
+                    return new Rendered(templatePage(copy, following, dpi), List.of(), List.of(), found, copy);
+                DocumentContent content = type.sample(following,
+                        following ? Math.max(count, ITEMS_FOLLOWING_PAGES) : count, lang);
                 TemplateEngine.Result r = TemplateEngine.render(template, copy, content, lang,
                         PdfStandardProfile.PDFA_3U);
                 found.addAll(r.problems());
                 if (r.pdf() == null)
-                    return new Rendered(templatePage(copy, following), List.of(), found);
+                    return new Rendered(templatePage(copy, following, dpi), List.of(), List.of(), found, copy);
                 try (PDDocument doc = Loader.loadPDF(r.pdf())) {
                     int page = following ? Math.min(1, doc.getNumberOfPages() - 1) : 0;
-                    BufferedImage image = new PDFRenderer(doc).renderImageWithDPI(page, (float) DPI);
+                    BufferedImage image = new PDFRenderer(doc).renderImageWithDPI(page, (float) dpi);
                     List<Placement> onPage = r.placements().stream().filter(p -> p.page() == page + 1).toList();
-                    return new Rendered(image, onPage, found);
+                    return new Rendered(image, onPage, r.pictures(), found, copy);
                 }
             }
 
@@ -1386,39 +2580,47 @@ public final class LayoutEditorDialog extends JDialog {
                             I18n.t("layoutEditor.previewFailed", String.valueOf(e.getCause() != null ? e.getCause().getMessage() : e.getMessage())), null));
                     return;
                 }
-                canvas.setImage(r.image(), DPI / 72.0);
-                pageWidth = r.image().getWidth() / (DPI / 72.0);
+                canvas.setImage(r.image(), dpi / 72.0);
+                pageWidth = r.image().getWidth() / (dpi / 72.0);
+                pageHeight = r.image().getHeight() / (dpi / 72.0);
+                // The zoom stays if the page has another size than the one before.
+                canvas.setDisplayWidth(displayWidth());
+                updateRulers();
+                updateZoom();
                 placements = r.placements();
+                pictures = r.pictures();
+                showPictureInfo();
                 rebuildAreas();
                 problems.clear();
                 for (Problem p : r.problems())
-                    problems.addElement(p);
+                    problems.addElement(withEdited(p, r.layout(), fields, parts));
             }
         }.execute();
     }
 
     /**
-     * The page of the template that the shown page is made from, without the invoice.
+     * The page of the template that the shown page is made from, without the sample.
      */
-    private BufferedImage templatePage(Layout copy, boolean following) throws IOException {
+    private BufferedImage templatePage(Layout copy, boolean following, double dpi) throws IOException {
         if (!following || copy.continuation == Layout.Continuation.PAGE1 || copy.continuation == null)
-            return render(template, 0);
+            return render(PageFit.apply(template, copy, false), 0, dpi);
         return switch (copy.continuation) {
-            case TEMPLATE -> render(template, Math.min(1, templatePages - 1));
-            case PDF -> copy.continuationFile != null && Files.isReadable(copy.continuationFile)
-                    ? render(Files.readAllBytes(copy.continuationFile), 0) : blank();
-            default -> blank();
+            case TEMPLATE -> render(PageFit.apply(template, copy, false), Math.min(1, templatePages - 1), dpi);
+            case PDF -> copy.continuationPdf != null
+                    ? render(PageFit.apply(copy.continuationPdf, copy, true), 0, dpi)
+                    : blank(copy, dpi);
+            default -> blank(copy, dpi);
         };
     }
 
-    private BufferedImage render(byte[] pdf, int page) throws IOException {
+    private BufferedImage render(byte[] pdf, int page, double dpi) throws IOException {
         try (PDDocument doc = Loader.loadPDF(pdf)) {
-            return new PDFRenderer(doc).renderImageWithDPI(page, (float) DPI);
+            return new PDFRenderer(doc).renderImageWithDPI(page, (float) dpi);
         }
     }
 
-    private BufferedImage blank() throws IOException {
-        BufferedImage first = render(template, 0);
+    private BufferedImage blank(Layout copy, double dpi) throws IOException {
+        BufferedImage first = render(PageFit.apply(template, copy, false), 0, dpi);
         BufferedImage image = new BufferedImage(first.getWidth(), first.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         g.setColor(Color.WHITE);
@@ -1429,7 +2631,12 @@ public final class LayoutEditorDialog extends JDialog {
 
     // ---------------------------------------------------------------------------------------------- save
 
-    private void save() {
+    /**
+     * Writes the template. The editor stays open and edits the file it was written to.
+     *
+     * @param as True to choose the file, in the folder of the templates; for a new template it is chosen anyway.
+     */
+    private void save(boolean as) {
         try (PDDocument doc = Loader.loadPDF(template)) {
             var box = doc.getPage(0).getCropBox();
             int rotation = ((doc.getPage(0).getRotation() % 360) + 360) % 360;
@@ -1440,12 +2647,20 @@ public final class LayoutEditorDialog extends JDialog {
             // Pictures no element uses any more are not stored.
             layout.images.keySet().removeIf(name -> layout.fields.stream().noneMatch(e -> name.equals(e.image))
                     && layout.parts.stream().noneMatch(e -> name.equals(e.image)));
-            Path file = LayoutFiles.save(layout, templatePath);
+            Path target = file != null && !as ? file : chooseTarget();
+            if (target == null)
+                return;
+            TemplateFile.write(target, template, layout, password);
+            file = target;
+            TemplateFiles.remember(file, password);
+            if (!DocumentTypes.isBlank(file))
+                Preferences.getInstance().addRecentTemplate(type, file.toAbsolutePath().toString());
             dirty = false;
             saved = true;
-            JOptionPane.showMessageDialog(this, I18n.t("layoutEditor.saved", file), I18n.t("layoutEditor.name"),
-                    JOptionPane.INFORMATION_MESSAGE);
-            dispose();
+            // The editor stays open: Close ends it.
+            setTitle(type.text("layoutEditor.title", file.getFileName()));
+            savedNote.setText(I18n.t("layoutEditor.saved"));
+            savedNote.setToolTipText(file.toString());
         } catch (IOException e) {
             Log.exception(e);
             JOptionPane.showMessageDialog(this, I18n.t("layoutEditor.saveFailed", e.getMessage()),
@@ -1453,9 +2668,86 @@ public final class LayoutEditorDialog extends JDialog {
         }
     }
 
+    /**
+     * Asks where the template is saved, in the folder of the templates (it is created if needed). The name of the
+     * template is offered; the generated empty page has none of its own.
+     *
+     * @return Null if the user cancelled.
+     */
+    private Path chooseTarget() {
+        JFileChooser chooser = new JFileChooser(TemplateFiles.chooserDirectory());
+        chooser.setFileFilter(new FileNameExtensionFilter(I18n.t("template.files"), "pdf"));
+        chooser.setDialogTitle(I18n.t("template.saveAs"));
+        String name = file != null && !DocumentTypes.isBlank(file)
+                ? file.getFileName().toString() : suggestedName != null ? suggestedName
+                : type.text("template.new.blankName");
+        chooser.setSelectedFile(new File(chooser.getCurrentDirectory(), name));
+        while (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            Path target = chooser.getSelectedFile().toPath().toAbsolutePath();
+            if (!target.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".pdf"))
+                target = target.resolveSibling(target.getFileName() + ".pdf");
+            if (!Files.exists(target) || JOptionPane.showConfirmDialog(this,
+                    I18n.t("template.overwrite", target.getFileName()), I18n.t("template.saveAs"),
+                    JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION)
+                return target;
+        }
+        return null;
+    }
+
+    /**
+     * Sets, changes or removes the password of the template.
+     */
+    private void changePassword() {
+        JPasswordField first = new RevealPasswordField(20), second = new RevealPasswordField(20);
+        Object[] message = {note(I18n.t("template.password.explain")), Box.createVerticalStrut(8),
+                new JLabel(I18n.t("template.password.new")), first, new JLabel(I18n.t("template.password.repeat")),
+                second};
+        String[] options = password == null
+                ? new String[]{I18n.t("template.password.apply"), I18n.t("common.cancel")}
+                : new String[]{I18n.t("template.password.apply"), I18n.t("template.password.remove"),
+                I18n.t("common.cancel")};
+        while (true) {
+            int answer = JOptionPane.showOptionDialog(this, message, I18n.t("template.password.title"),
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
+            if (answer == 1 && password != null) {
+                password = null;
+                break;
+            }
+            if (answer != 0)
+                return;
+            String a = new String(first.getPassword()), b = new String(second.getPassword());
+            if (a.isEmpty() || !a.equals(b)) {
+                JOptionPane.showMessageDialog(this, I18n.t(a.isEmpty() ? "template.password.empty"
+                        : "template.password.different"), I18n.t("template.password.title"),
+                        JOptionPane.WARNING_MESSAGE);
+                continue;
+            }
+            password = a;
+            break;
+        }
+        showPassword();
+        changed();
+    }
+
+    private void showPassword() {
+        passwordButton.setText(I18n.t(password == null ? "template.password.button" : "template.password.change"));
+        passwordButton.setToolTipText(I18n.t(password == null ? "template.password.none.tip"
+                : "template.password.set.tip"));
+    }
+
+    /**
+     * Asks if there are changes that are not saved.
+     *
+     * @return False if the user wants to keep them.
+     */
+    private boolean discardChanges() {
+        return !dirty || JOptionPane.showConfirmDialog(this, I18n.t("layoutEditor.discard"),
+                I18n.t("layoutEditor.name"), JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE)
+                == JOptionPane.YES_OPTION;
+    }
+
     private void cancel() {
-        if (dirty && JOptionPane.showConfirmDialog(this, I18n.t("layoutEditor.discard"), I18n.t("layoutEditor.name"),
-                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION)
+        if (!discardChanges())
             return;
         previewTimer.stop();
         dispose();

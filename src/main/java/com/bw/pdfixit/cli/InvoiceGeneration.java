@@ -5,11 +5,14 @@ import com.bw.pdfixit.Preferences;
 import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.SafeFile;
 import com.bw.pdfixit.invoice.InvoiceData;
-import com.bw.pdfixit.template.InvoiceRenderer;
-import com.bw.pdfixit.template.Layout;
-import com.bw.pdfixit.template.LayoutFiles;
+import com.bw.pdfixit.invoice.InvoiceDocument;
+import com.bw.pdfixit.invoice.InvoiceRenderer;
+import com.bw.pdfixit.template.model.Layout;
 import com.bw.pdfixit.template.Problem;
 import com.bw.pdfixit.template.TemplateCheck;
+import com.bw.pdfixit.DocumentTypes;
+import com.bw.pdfixit.template.TemplateFile;
+import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -19,8 +22,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The CLI command "generate an invoice": renders an invoice XML on a template PDF with its layout, attaches the XML
- * and writes the result. Never asks, never changes the template or the layout file.
+ * The CLI command "generate an invoice": renders an invoice XML on a template file ({@link TemplateFile}), attaches the
+ * XML and writes the result. Never asks, never changes the template.
  */
 public final class InvoiceGeneration {
 
@@ -85,7 +88,7 @@ public final class InvoiceGeneration {
      * Sets the source of the following pages, if the layout has none.
      *
      * @param value template, page1, blank or the name of a PDF file.
-     * @throws IllegalArgumentException If it is no source, or the PDF doesn't exist.
+     * @throws IllegalArgumentException If it is no source, or the PDF doesn't exist or can't be read.
      */
     static void applyContinuation(Layout layout, String value) {
         if (layout.continuation != null) {
@@ -102,8 +105,13 @@ public final class InvoiceGeneration {
                     throw new IllegalArgumentException(I18n.t("cli.generate.badContinuation", value));
                 if (!Files.isRegularFile(pdf))
                     throw new IllegalArgumentException(I18n.t("cli.fileMissing", value));
+                try {
+                    layout.continuationPdf = TemplateFile.firstPage(Files.readAllBytes(pdf));
+                } catch (IOException e) {
+                    throw new IllegalArgumentException(I18n.t("cli.generate.continuationUnreadable", value,
+                            e.getMessage()));
+                }
                 layout.continuation = Layout.Continuation.PDF;
-                layout.continuationFile = pdf.toAbsolutePath().normalize();
             }
         }
     }
@@ -124,13 +132,14 @@ public final class InvoiceGeneration {
     /**
      * Generates the invoice. Messages go to the standard streams.
      *
-     * @param layoutFile   The layout file, null to look for it beside the template and in the layout folder.
+     * @param template     The template file.
+     * @param password     The password of the template, null if it has none.
      * @param continuation The value of {@code --continuation}, null if not given.
      * @param level        The PDF/A-3 level.
      * @param language     The printed language.
      * @return The exit code, 0 for success.
      */
-    public static int generate(Path xml, Path template, Path layoutFile, String continuation,
+    public static int generate(Path xml, Path template, String password, String continuation,
                                PdfStandardProfile level, Locale language, Path out) throws IOException {
         InvoiceData data;
         try {
@@ -146,16 +155,21 @@ public final class InvoiceGeneration {
             return EXIT_DATA;
         }
 
-        LayoutFiles.Found found;
+        TemplateFile.Template opened;
         try {
-            found = layoutFile != null ? new LayoutFiles.Found(LayoutFiles.read(layoutFile), layoutFile, null)
-                    : LayoutFiles.find(template);
+            opened = TemplateFile.read(template, password);
+        } catch (InvalidPasswordException e) {
+            System.err.println(I18n.t("cli.generate.templatePassword", template));
+            return EXIT_TEMPLATE;
         } catch (IOException e) {
-            System.err.println(I18n.t("cli.generate.layoutFailed", layoutFile != null ? layoutFile : template,
-                    e.getMessage()));
+            System.err.println(I18n.t("cli.generate.layoutFailed", template, e.getMessage()));
             return EXIT_TEMPLATE;
         }
-        Layout layout = found.layout();
+        Layout layout = opened.layout();
+        if (!layout.document.equals(InvoiceDocument.ID)) {
+            System.err.println(I18n.t("template.check.letterTemplate"));
+            return EXIT_TEMPLATE;
+        }
         if (continuation != null) {
             try {
                 applyContinuation(layout, continuation);
@@ -165,12 +179,12 @@ public final class InvoiceGeneration {
             }
         }
 
-        List<Problem> problems = TemplateCheck.check(template, found);
+        List<Problem> problems = DocumentTypes.INVOICE.check(opened.letterhead(), layout);
         problems.stream().filter(p -> p.severity() != Problem.Severity.INFO).forEach(InvoiceGeneration::print);
         if (TemplateCheck.hasErrors(problems))
             return EXIT_TEMPLATE;
 
-        InvoiceRenderer.Generated generated = InvoiceRenderer.generate(Files.readAllBytes(template), layout, data,
+        InvoiceRenderer.Generated generated = InvoiceRenderer.generate(opened.letterhead(), layout, data,
                 language, level);
         generated.render().problems().stream().filter(p -> p.severity() != Problem.Severity.INFO)
                 .forEach(InvoiceGeneration::print);

@@ -182,7 +182,7 @@ public class InvoiceDialog extends JDialog {
         head.add(new JLabel(UI.getIcon("invoice")), gc);
         gc.gridheight = 1;
 
-        JLabel title = new JLabel(documentType(s.documentCode()) + (s.id() == null ? "" : " " + s.id()),
+        JLabel title = plainLabel(documentType(s.documentCode()) + (s.id() == null ? "" : " " + s.id()),
                 SwingConstants.LEADING);
         Font font = title.getFont();
         title.setFont(font.deriveFont(Font.BOLD, font.getSize2D() * 1.4f));
@@ -197,7 +197,7 @@ public class InvoiceDialog extends JDialog {
         gc.weighty = 1;
         gc.anchor = GridBagConstraints.SOUTHWEST;
         if (s.profile() != null) {
-            JLabel profile = new JLabel(I18n.t("invoice.profileLine", profileName(s.profile())),
+            JLabel profile = plainLabel(I18n.t("invoice.profileLine", profileName(s.profile())),
                     SwingConstants.LEADING);
             profile.setForeground(UIManager.getColor("Label.disabledForeground"));
             head.add(profile, gc);
@@ -209,6 +209,17 @@ public class InvoiceDialog extends JDialog {
 
     private static JComponent spacer() {
         return new JLabel();
+    }
+
+    /**
+     * A label for a value of an invoice. It is from somebody else: never as HTML, which could load pictures.
+     */
+    private static JLabel plainLabel(String text, int alignment) {
+        JLabel l = new JLabel("", alignment);
+        // Before the text.
+        l.putClientProperty("html.disable", Boolean.TRUE);
+        l.setText(text);
+        return l;
     }
 
     private static JLabel caption(String text) {
@@ -229,7 +240,7 @@ public class InvoiceDialog extends JDialog {
         gc.insets = new Insets(3, 0, 3, 0);
         gc.weightx = 1;
         gc.fill = GridBagConstraints.HORIZONTAL;
-        panel.add(new JLabel(value, SwingConstants.LEADING), gc);
+        panel.add(plainLabel(value.replace('\n', ' '), SwingConstants.LEADING), gc);
         gc.weightx = 0;
         gc.fill = GridBagConstraints.NONE;
         gc.anchor = GridBagConstraints.WEST;
@@ -247,7 +258,7 @@ public class InvoiceDialog extends JDialog {
         gc.insets = new Insets(2, 0, 2, 0);
         gc.weightx = 1;
         gc.fill = GridBagConstraints.HORIZONTAL;
-        JLabel v = new JLabel(value, SwingConstants.RIGHT);
+        JLabel v = plainLabel(value, SwingConstants.RIGHT);
         if (total) {
             Font f = v.getFont();
             v.setFont(f.deriveFont(Font.BOLD, f.getSize2D() * 1.2f));

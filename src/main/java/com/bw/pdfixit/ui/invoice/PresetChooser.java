@@ -14,6 +14,7 @@ import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
@@ -24,7 +25,7 @@ import java.util.function.Consumer;
  * Combo box with the seller or buyer presets and buttons to take over changes and to manage them.<br>
  * Choosing a preset copies its values into the target party. Editing the target never changes the selection.
  */
-class PresetChooser extends JPanel {
+public class PresetChooser extends JPanel {
 
     /**
      * Combo box entry for "no preset".
@@ -37,8 +38,16 @@ class PresetChooser extends JPanel {
     private static final Set<PresetChooser> INSTANCES = Collections.newSetFromMap(new WeakHashMap<>());
 
     private final Role role;
+    /**
+     * The presets, e.g. {@link InvoiceData#partiesFile()}.
+     */
+    private final Path file;
     private final Party target;
     private final Consumer<Party> currentValues;
+    /**
+     * Called after the text templates of the target were updated from its preset, may be null.
+     */
+    private Runnable onTemplates;
     private final JComboBox<Party> combo = new JComboBox<>();
     private final JButton update = new JButton();
     private List<Party> presets = List.of();
@@ -46,20 +55,22 @@ class PresetChooser extends JPanel {
 
     /**
      * @param role      Shows the presets offered for this role.
+     * @param file      The presets, e.g. {@link InvoiceData#partiesFile()}.
      * @param target    Receives the values of a chosen preset.
      * @param onApplied Called after a preset was copied into the target (to show the new values).
      */
-    PresetChooser(Role role, Party target, Runnable onApplied) {
-        this(role, target, onApplied, null);
+    public PresetChooser(Role role, Path file, Party target, Runnable onApplied) {
+        this(role, file, target, onApplied, null);
     }
 
     /**
      * @param currentValues Adds more values of the invoice to the party, which is taken over into a preset
      *                      (e.g. the payment conditions of a buyer). May be null.
      */
-    PresetChooser(Role role, Party target, Runnable onApplied, Consumer<Party> currentValues) {
+    PresetChooser(Role role, Path file, Party target, Runnable onApplied, Consumer<Party> currentValues) {
         super(new BorderLayout(6, 0));
         this.role = role;
+        this.file = file;
         this.target = target;
         this.currentValues = currentValues;
         combo.setRenderer(new DefaultListCellRenderer() {
@@ -70,7 +81,8 @@ class PresetChooser extends JPanel {
             }
         });
         combo.setToolTipText(I18n.t("preset.fill." + role.name().toLowerCase()));
-        reload(PartyPresets.find(InvoiceData.loadParties(role), target, role));
+        reload(PartyPresets.find(InvoiceData.loadParties(file, role), target, role));
+        updateTemplates();
         combo.addActionListener(e -> {
             if (updating)
                 return;
@@ -107,30 +119,56 @@ class PresetChooser extends JPanel {
 
     /**
      * Opens the parties, with the values of the proposal taken over if there is one.
-     * The presets changed, so all choosers (seller and buyer) are filled again.
+     * The presets changed, so all choosers (seller and buyer) of the same file are filled again.
      */
     private void edit(Party proposal) {
-        PartySettingsDialog.Result r = PartySettingsDialog.showDialog(this, proposal, getSelected(), role);
+        PartySettingsDialog.Result r = PartySettingsDialog.showDialog(this, file, proposal, getSelected(), role);
         if (!r.saved())
             return;
-        for (PresetChooser c : List.copyOf(INSTANCES))
+        for (PresetChooser c : List.copyOf(INSTANCES)) {
+            if (!c.file.equals(file))
+                continue;
             c.reload(c == this && r.selected() != null && r.selected().hasRole(role) ? r.selected() : c.keepSelection());
+            c.updateTemplates();
+        }
+    }
+
+    /**
+     * Takes over the text templates of the selected preset: they are only in the presets, not in an invoice, and may
+     * have been edited there. For which texts they are used is up to the invoice, see
+     * {@link InvoiceData#templateTexts}.
+     */
+    private void updateTemplates() {
+        Party preset = getSelected();
+        if (role != Role.SELLER || preset == null || !Party.sameName(preset.name, target.name))
+            return;
+        Party before = target.copy();
+        target.copyTemplates(preset);
+        if (onTemplates != null && !target.sameData(before))
+            onTemplates.run();
+    }
+
+    void setOnTemplates(Runnable onTemplates) {
+        this.onTemplates = onTemplates;
     }
 
     /**
      * Fills all choosers again, e.g. after the presets were changed outside of a chooser.
      */
     static void reloadAll() {
-        for (PresetChooser c : List.copyOf(INSTANCES))
+        for (PresetChooser c : List.copyOf(INSTANCES)) {
             c.reload(c.keepSelection());
+            c.updateTemplates();
+        }
     }
 
     /**
-     * Selects the preset that fits the party, e.g. after the invoice was replaced by another one. The party is not
-     * changed.
+     * Selects the preset that fits the party, e.g. after the invoice was replaced by another one. Only the text
+     * templates of the party are changed.
      */
-    void selectMatching() {
+    public void selectMatching() {
         reload(keepSelection());
+        updateTemplates();
     }
 
     /**
@@ -138,7 +176,7 @@ class PresetChooser extends JPanel {
      * The selection comes from before the presets were changed, so the entry may have been renamed.
      */
     private Party keepSelection() {
-        return PartyPresets.find(InvoiceData.loadParties(role), target, role);
+        return PartyPresets.find(InvoiceData.loadParties(file, role), target, role);
     }
 
     /**
@@ -160,7 +198,7 @@ class PresetChooser extends JPanel {
      * Shows if the changes of the target update a preset or create a new one.
      * Called after the target was edited. The selection of the combo box stays as it is.
      */
-    void refreshButton() {
+    public void refreshButton() {
         Party p = getSelected();
         if (p == null)
             p = Party.findBestMatch(presets, target, role);
@@ -179,7 +217,7 @@ class PresetChooser extends JPanel {
     private void reload(Party select) {
         updating = true;
         try {
-            presets = InvoiceData.loadParties(role);
+            presets = InvoiceData.loadParties(file, role);
             combo.removeAllItems();
             combo.addItem(NO_PRESET);
             Party selected = NO_PRESET;

@@ -1,0 +1,655 @@
+= PDFixit – Handbuch
+:lang: de
+:toc: macro
+:readme-dir: ..
+:toclevels: 2
+:toc-title: Inhalt
+
+PDFixit bearbeitet PDFs und erstellt, prüft und bearbeitet E-Rechnungen. Dieses Handbuch beschreibt alle Funktionen.
+
+ifdef::manual[(English version: link:manual.html[Manual])]
+ifndef::manual[(English version: link:manual.adoc[manual.adoc])]
+
+Projektseite mit Downloads und Fragen: https://github.com/BWeng20/PDFixit[github.com/BWeng20/PDFixit]
+
+ifndef::manual[]
+toc::[]
+endif::[]
+
+image:Screenshot Release3.1_de.png[Screenshot]
+
+== Mit PDFs arbeiten
+
+=== PDF laden
+PDF-Dokumente einfach zum Bearbeiten importieren. +
+Über _Datei > Öffnen…_ (Strg+O), die Schaltfläche unten links oder per Drag & Drop auf das Fenster: Die erste Datei wird geöffnet, weitere Dateien werden zum Dokument hinzugefügt. _Datei > Hinzufügen…_ (Strg+Umschalt+O) fügt ein Dokument hinzu; _Datei > In Datei schreiben_ (Strg+S) speichert. Ein PDF, das aus dem System heraus geöffnet wird (z. B. per Doppelklick), während PDFixit läuft, öffnet sich in einem neuen Fenster davon; _Datei > Neues Fenster_ (Strg+N) öffnet ein leeres. Der Titel eines Fensters zeigt den Namen seines Dokuments. _Datei > Beenden_ beendet das ganze Programm, nachdem jedes Fenster nach ungespeicherten Änderungen gefragt hat.
+
+[%unbreakable]
+=== Geschützte PDFs laden
+
+Erlaubt es, vorhandene Kennwörter zu entfernen oder zu ändern. +
+PDFs, die nur die Berechtigungen einschränken, öffnen sich ohne Kennwort. +
+PDFs, die zum Öffnen ein Kennwort brauchen, werden zuerst mit dem aktuell eingegebenen Besitzerkennwort versucht. Passt es nicht, fragt die Oberfläche nach dem Besitzerkennwort der Datei. +
+Diese Eingabe ist maskiert und wird danach nicht mehr angezeigt.
+
+=== In Datei schreiben
+
+Speichert das geänderte PDF.
+
+=== Mehrere PDFs zusammenführen
+Weitere PDFs hinzufügen und die Seiten entweder mischen oder hintereinander anhängen.
+
+=== In mehrere Dokumente aufteilen
+
+Das PDF in einzelne Dokumente exportieren.
+
+=== Seiten entfernen und umsortieren
+Seiten löschen oder ihre Reihenfolge ändern.
+
+=== Seiten drehen
+Seiten um 90°, 180° oder 270° drehen.
+
+=== PDF-Vorschau
+Das Dokument wird mit der Rendering-Engine von PDFBox angezeigt (das Rendern läuft im Hintergrund).
+Die Seiten lassen sich mit den kleinen Schaltflächen unten in der Leiste neben ihnen zoomen: *+* und *−* (oder Strg und das Mausrad) zoomen in Stufen von 50 % bis 400 %, mit dem Mausrad um die Mausposition. Die Schaltfläche mit dem Pfeil zwischen zwei Balken passt die Seiten wieder an die Breite des Fensters an. Verschoben werden die Seiten durch Ziehen mit der rechten Maustaste oder bei gedrückter Leertaste, oder mit den Pfeiltasten (Umschalt: weiter). Für den Zoom werden die Seiten nicht neu gerendert, ihre Auflösung ist die aus den Einstellungen.
+
+=== Besitzer- und Benutzerkennwort setzen
+Mit einem Benutzerkennwort legen Sie fest, wer das Dokument öffnen darf. +
+Mit einem Besitzerkennwort steuern Sie bestimmte Berechtigungen. +
+Oder Sie setzen beide.
+
+=== Berechtigungen setzen
+Berechtigungen wirken nur, wenn ein Besitzerkennwort gesetzt ist. +
+Die Oberfläche deaktiviert die Berechtigungs-Kontrollkästchen deshalb, solange kein Kennwort eingegeben ist.
+
+=== Kennwörter merken
+
+[%unbreakable]
+--
+Die Option *Kennwörter merken* speichert Besitzer-, Benutzer- und Signaturkennwort in den Benutzereinstellungen. +
+*Hinweis:* Die Kennwörter werden *unverschlüsselt* gespeichert (unter Windows in der Registry, unter Linux/macOS in einer Datei im Home-Verzeichnis). Jedes Programm, das unter Ihrem Konto läuft, kann sie lesen. Verwenden Sie diese Option nicht auf gemeinsam genutzten Rechnern.
+--
+
+=== Komprimierung ein-/ausschalten
+Die Komprimierung beeinflusst die Dateigröße.
+
+=== QR-Codes finden
+
+Die QR-Code-Schaltfläche neben der Seitenvorschau durchsucht die aktuelle Seite, *Alle Seiten durchsuchen* in ihrem Dialog das ganze Dokument. Codes werden in Bildern (auch Scans) und Zeichnungen gefunden und auf der Seite markiert. Der Inhalt wird als reiner Text angezeigt und lässt sich kopieren; Links werden nie geöffnet.
+
+Ein Zahlungscode („GiroCode“, EPC069-12) wird aufgeschlüsselt und geprüft. Ist das PDF eine E-Rechnung, werden IBAN, Betrag und (falls die Rechnung einen hat) Verwendungszweck mit den Daten der Rechnung verglichen und Abweichungen als Warnung angezeigt: Der Code könnte ausgetauscht worden sein. Eine Übereinstimmung beweist nicht, dass die Rechnung echt ist. Strichcodes werden nicht gesucht, andere Zahlungscodes (z. B. der Schweizer QR-Zahlteil) werden als Text angezeigt.
+
+=== Eingebettete Bilder exportieren
+
+Eingebettete Bilder anzeigen und exportieren. +
+Manche PDF-Werkzeuge zerlegen Bilder in Fragmente – dieses Werkzeug kann Ihnen eine zusammengesetzte Version liefern.
+
+=== Seite in ein einziges Bild umwandeln
+
+Dadurch werden versteckte Objekte entfernt, z. B. wenn Sie versucht haben, ein Dokument zu schwärzen, aber versteckte Text- oder Bildobjekte noch im Dokument stecken. +
+
+=== Text und Bereiche schwärzen
+
+Entfernt Text oder rechteckige Bereiche dauerhaft. +
+In der Oberfläche öffnen Sie den Schwärzen-Dialog einer Seite, markieren Bereiche mit der Maus oder suchen nach Text. Die Seite lässt sich vergrößern (Schaltflächen oder Strg und Mausrad), um kleinen Text genau zu markieren, und verschieben (Pfeiltasten oder Ziehen mit der rechten Maustaste oder bei gehaltener Leertaste), und *Rückgängig* (Strg+Z) nimmt die letzte Änderung der markierten Bereiche zurück. Die Hilfe-Schaltfläche des Dialogs erklärt die Einzelheiten.
+
+Funktionsweise: Betroffene Seiten werden in ein Bild gerendert, die Bereiche werden übermalt (standardmäßig schwarz) und die Seite wird durch dieses Bild ersetzt. Die geschwärzten Inhalte (und jeder andere Text dieser Seite) sind damit wirklich entfernt und nicht nur verdeckt. Seiten ohne geschwärzte Bereiche bleiben unverändert.
+
+Auf geschwärzten Seiten lässt sich Text nicht mehr markieren oder durchsuchen, und Annotationen (Links, Kommentare, Formularfelder) entfallen.
+
+[IMPORTANT%unbreakable]
+====
+Das Schwärzen bereinigt nur den *Inhalt der Seiten*. Folgendes wird *nicht* entfernt – prüfen Sie es selbst, bevor Sie ein geschwärztes Dokument weitergeben:
+
+* Lesezeichen (Gliederung), Dokumentinformationen (Titel, Autor, ...) und XMP-Metadaten.
+* Angehängte Dateien. Eine E-Rechnung wird erkannt: Das Programm fragt, was geschehen soll.
+* Werte von Formularfeldern, da sie außerhalb der Seiten gespeichert sind.
+
+Die Textsuche findet nur echten Text, keinen Text in Bildern (z. B. gescannte Seiten). Solche Bereiche markieren Sie von Hand.
+====
+
+[[pdf-standards]]
+=== PDF-Standards
+Viele Firmen und Behörden verlangen PDFs, die über Jahre lesbar bleiben (Archivierung) oder die sich für den Druck oder für Menschen mit Behinderung eignen. Solche Anforderungen erfüllen _PDF-Standards_, siehe die Tabelle im <<appendix-pdf-standards,Anhang: PDF-Standards>>. Ein PDF gibt an, welchem Standard es folgt; das Programm zeigt ihn neben der Seitenzahl an.
+
+* *Standard ändern:* Die Schaltfläche *PDF-Standard...* öffnet einen Dialog mit den verfügbaren Standards. Zu jedem zeigt er in einfachen Worten, was geändert wird und – mit Warnsymbol – was verloren geht oder sich nicht beheben lässt. Vor der Bestätigung wird nichts verändert.
+* *Nicht jedes Dokument lässt sich umwandeln.* Das Programm repariert automatisch, was sich reparieren lässt, manche Dokumente lassen sich aber nicht in einen Standard bringen. Das Prüfergebnis sagt, was fehlt.
+* *Standard erhalten:* Ein Dokument, das einem Standard folgt, wird vor Änderungen geschützt, die ihn verletzen würden. Funktionen wie Kennwörter, Aufteilen oder das Anhängen von Dokumenten, die dem Standard nicht folgen, sind dann deaktiviert. Hat ein geladenes Dokument Mängel, die eine Reparatur beheben kann, listet ein Dialog sie samt den geplanten Änderungen auf; geändert wird erst, wenn Sie auf *Reparieren* klicken.
+* *Reparatur:* Überall dient dieselbe Reparatur: im Dialog beim Laden, im Ergebnis von *PDF/A validieren* und im Ergebnis nach dem Ändern des Standards (dort nur, wenn Mängel bleiben; der Knopf verschwindet, wenn keine mehr da sind). Der Dialog lässt sich schließen und die Reparatur später über *PDF/A validieren* starten. Die Reparatur behebt Inhalte, die der Standard verbietet, ergänzt den sRGB-Ausgabeintent, bettet fehlende Schriften ein, gleicht Dokumentinformationen und XMP-Metadaten ab, entfernt ein ungültiges XMP-Erweiterungsschema und führt den Metadaten-Fixer von veraPDF aus. Ein Dokument, das Stufe a deklariert, erhält die formale Struktur der <<tagging,Stufe a>>. Die Reparatur ändert den Standard nie von selbst: Bei einem PDF/A-1- oder PDF/A-2-Dokument mit Anhängen, die nur PDF/A-3 erlaubt, fragt das Programm, ob es zum Behalten der Anhänge auf PDF/A-3b umgestellt werden soll.
+* [[tagging]]*Stufe a (getaggt):* Die Stufe a verlangt eine logische Struktur, die nur das Programm richtig beschreiben kann, das das Dokument erzeugt hat. Hat ein Dokument keine, ergänzt das Programm eine *formale* Struktur: ein Abschnitt je Seite, benannt nach der Vorlage `tag.page` („Seite 1“, „Seite 2“, ... bzw. „Page 1“, ... in der Sprache des Programms), mit dem Seiteninhalt als ein Absatz. Das erfüllt den Standard, aber ein Screenreader erhält keine Überschriften, Listen, Tabellen oder Bildbeschreibungen. Ein Dokument mit Struktur wird nie verändert. Die Struktur ergänzt auch die Reparatur bei einem Dokument, das Stufe a deklariert, oder die erneute Wahl derselben Stufe unter *PDF-Standard...*. Hat das Dokument einen anderen Standard, fragt das Programm, ob umgestellt werden darf.
+* *Rechnungen:* Das Anhängen einer Rechnung braucht PDF/A-3. Hat das Dokument einen anderen Standard, fragt das Programm, ob es ihn umstellen darf. Der Konformitätsbuchstabe bleibt erhalten: a wird PDF/A-3a, u wird PDF/A-3u, jeder andere Standard PDF/A-3b.
+* *Komprimierung:* PDF/A-1, PDF/X-1a und PDF/X-3 verbieten Komprimierung. Für diese Standards ist die Option *Komprimierung* ausgeschaltet und nicht wählbar, das Programm teilt das mit.
+* *Standard entfernen:* Wenn "**keiner**" gesetzt wird, ist das Dokument danach ein gewöhnliches PDF. Eine E-Rechnung ist dadurch keine gültige E-Rechnung mehr.
+* Die Dokumentinformationen (Titel, Autor, ...) stehen an zwei Stellen in der Datei, da die Archivierungsstandards verlangen, dass beide gleich sind. Das Programm schreibt beide.
+
+=== Schriften
+Das Menü *Schriften* listet die Schriften des Dokuments.
+
+* *Ersetzen:* Eine gewählte Schrift kann durch eine der mitgelieferten ersetzt werden, die beste Übereinstimmung wird vorgeschlagen. Der Text behält seine Zeichen, verwendet aber die neue Schrift.
+* *Fehlende Schriften:* Nicht eingebettete Schriften werden eingebettet, wenn ein PDF-Standard es verlangt. Dafür dient eine ähnliche mitgelieferte Schrift (z. B. Arimo für Arial). Schriften ohne metrisch kompatiblen Ersatz (z. B. Calibri) sehen danach etwas anders aus. Die Schrift Symbol wird durch Symbol Neu Euro ersetzt. Andere Symbolschriften (Wingdings, ZapfDingbats, ...), ungewöhnliche Schriften und Zeichen, die der Ersatz nicht hat (z. B. Chinesisch), lassen sich nicht ersetzen; das Programm meldet sie und lässt das Dokument unverändert.
+* *Eigene Schriften:* *Schriften > Schriften verwalten...* importiert TrueType-Dateien (`.ttf`), die dann wie die mitgelieferten verwendet werden können. Schriften mit PostScript-Konturen (OpenType/CFF), Schriftsammlungen (`.ttc`) und Schriften, die das Einbetten verbieten, sind nicht verwendbar. Fehlen einer Schrift Zeichen des Textes, wird sie mit einer Liste der fehlenden Zeichen abgelehnt.
+* *Duplikate zusammenführen:* Mehrfach vorhandene Schriften, z. B. eine Kopie je Seite, werden zusammengeführt, um die Datei zu verkleinern. Schriften, die sich so unterscheiden, dass der Text sich ändern würde, werden nicht zusammengeführt.
+* Die mitgelieferten Schriften Arimo, Tinos, Cousine und Symbol Neu Euro stehen unter der Apache License 2.0.
+
+=== Datei mit einem Zertifikat signieren
+
+Die Datei mit einem Zertifikat signieren. +
+Erforderlich ist eine `.p12`-Datei mit einem X.509-Zertifikat.
+
+== E-Rechnungen
+
+Liest, erstellt und bearbeitet E-Rechnungen: ein PDF, das die Rechnungsdaten als angehängte XML-Datei enthält. Für Rechnungen, die nur aus einer XML-Datei bestehen (XRechnung), nehmen Sie bitte ein XML Tool.
+
+ZUGFeRD ist das Format für hybride E-Rechnungen des Forums elektronische Rechnung Deutschland (FeRD), identisch mit dem französischen Factur-X. Spezifikation, Beispiele und weitere Informationen gibt es unter https://www.ferd-net.de[www.ferd-net.de].
+
+Ein Assistent führt von einem Ziel aus durch eine Aufgabe. Assistenten werden über das Menü *Assistenten* gestartet oder über die Karten der Startseite, die erscheint, solange kein Dokument offen ist. Das Menü enthält auch *Neue Vorlage...*, *Vorlage bearbeiten...* und das Untermenü *Zuletzt verwendete Vorlagen* (die letzten fünf Rechnungs- und die letzten fünf Briefvorlagen, die bearbeitet oder benutzt wurden).
+
+=== Der Reiter Rechnung
+
+* Der Reiter *Rechnung* links enthält alles zur Rechnung. Ein Etikett auf dem Reiter zeigt, was der Editor tut: *neu*, wenn das Dokument noch keine Rechnung hat, *ändern*, wenn der Editor die Rechnung des Dokuments zeigt. Der Reiter hat zwei Felder. *Rechnung im Dokument* zeigt, ob das Dokument eine Rechnung hat; sie wird automatisch geprüft (PDF/A-3 und die Regeln der EN 16931), wenn das Dokument geladen oder geändert wird, eine Prüfung ändert das Dokument nie, *Details…* zeigt die Meldungen, und *Angehängte Rechnung* zeigt, speichert oder entfernt die Rechnung. Der *Rechnungseditor* erstellt oder ändert die Rechnung.
+* Der Editor enthält Felder für Nummer, Datum, Verkäufer, Käufer, Zahlung und Positionen. Die Summen werden beim Tippen berechnet. Fehlende Angaben werden vor dem Anhängen aufgelistet. Daten einer vorhandenen Rechnung, die kein Feld im Formular haben, bleiben erhalten; der Reiter *Alle Felder* zeigt und ändert sie, mit dem Fachbegriff der EN 16931 (z. B. „BT-1 Rechnungsnummer“). Unter der Tabelle stehen eine Beschreibung des gewählten Werts und Hinweise nach der Norm: was einzutragen ist, ob er Pflicht ist, sein Format, die erlaubten Codes und die Geschäftsregeln. Die Felder des Editors zeigen diese Hilfe als Tooltip.
+* *Rechnung ist vollständig* in der Leiste am unteren Rand des Reiters (sie bleibt sichtbar, wenn der Editor scrollt) zeigt, ob alle Daten da sind (oder "vollständig, aber 1 Hinweis", wenn es Anmerkungen gibt); was fehlt oder einen Blick wert ist, steht darüber, neben den Summen. Änderungen im Editor sind ein Entwurf, bis Sie sie übernehmen: die Marke *geändert* an der Ecke des Editors zeigt, dass er von der Rechnung im Dokument abweicht. *Ins Dokument übernehmen* (bzw. *Zum Dokument hinzufügen*, *Rechnung ersetzen*) in dieser Leiste prüft die Rechnung und legt sie ins Dokument; eine vorhandene Rechnung wird ersetzt, nicht verdoppelt, und eine ungültige Rechnung wird nicht übernommen. *Änderungen verwerfen* wirft die Änderungen weg. *In Datei schreiben* übernimmt einen offenen Entwurf ebenfalls. Es ändern sich nur die Rechnungsdaten, nicht die sichtbare Seite des Dokuments. Das Dokument wird im Speicher geändert, *In Datei schreiben* speichert es.
+* *Zeilenumbrüche:* Der Hinweis, die Zahlungsbedingungen, der Grund der USt-Befreiung und die Textvorlagen können mehrere Zeilen haben, die Eingabetaste beginnt eine neue. In den Tabellen (die Beschreibungen der Positionen und die Werte im Reiter *Alle Felder*) beendet die Eingabetaste die Bearbeitung, Umschalt+Eingabe oder Alt+Eingabe beginnt eine neue Zeile. Die Zeilenumbrüche werden im XML gespeichert und gedruckt. Werte einer Rechnung werden als reiner Text angezeigt, nie als HTML.
+* Verkäufer und Käufer können aus Vorlagen gewählt werden, die mit *Verwalten…* in den Reitern *Verkäufer* und *Käufer* des Editors verwaltet werden. Ein Käufer kann Standard-Zahlungsbedingungen und ein Zahlungsziel (Tage nach dem Rechnungsdatum) haben. Wählen Sie ihn aus, werden sie übernommen. Das Fälligkeitsdatum ändert sich danach mit dem Rechnungsdatum, und beide ändern sich mit dem Käufer, bis Sie sie selbst ändern. Beginnt der Assistent mit einer XML-Datei ohne Fälligkeitsdatum, wird das Zahlungsziel der Vorlage verwendet, die zum Käufer passt.
+* *Neue Rechnung* beginnt eine neue Rechnung. *XML-Datei* importiert eine XML-Datei in den Editor oder exportiert den Editor als XML-Datei, das Dokument wird nicht geändert. *Dokument* zeigt die Rechnung des Dokuments, speichert das angehängte XML unverändert oder entfernt die Rechnung.
+* Eine E-Rechnung benötigt den PDF-Standard PDF/A-3. Beim Anhängen einer Rechnung wird das Dokument bei Bedarf umgewandelt und behält den Konformitätsbuchstaben des Dokuments: ein PDF/A-3a bleibt a, PDF/A-3u bleibt u, alles andere wird PDF/A-3b. Das gilt für den Reiter Rechnung und für `--attachInvoice`. Um auch die sichtbare Rechnung zu erstellen, benutzen Sie den <<wizards,E-Rechnungs-Assistenten>>. Nicht jedes Dokument lässt sich umwandeln; dann wird die Rechnung nicht angehängt und das Dokument bleibt unverändert. Details: <<pdf-standards,PDF-Standards>>.
+* Beim Zusammenführen bleibt die Rechnung erhalten (haben beide Dokumente eine, die des ersten). Beim Aufteilen bleibt sie nur im ersten Teil.
+* Das Schwärzen berührt die Rechnungsdaten nicht, vertrauliche Daten können darin verbleiben. Das Programm fragt nach, was geschehen soll.
+* Ein Dokument mit Rechnung darf nicht verschlüsselt sein, sonst ist es keine gültige E-Rechnung mehr.
+
+[[profiles]]
+=== Profile und Versionen
+
+Das Profil (BT-24) legt fest, welche Daten eine Rechnung enthält. Der Editor bietet alle an und passt seine Felder dem Profil an: Felder, die ein Profil nicht hat, sind gesperrt, und Profile ohne Positionen (Minimum, Basic WL) haben statt der Positionen eine Tabelle mit Beträgen.
+
+[cols="2,5,1,4",options="header"]
+|===
+|Profil |Leitlinien-ID |Positionen |Hinweis
+|Minimum |`urn:factur-x.eu:1p0:minimum` |nein |Nur Namen, Steuernummer des Verkäufers und die Summen.
+|Basic WL |`urn:factur-x.eu:1p0:basicwl` |nein |Minimum plus eine Steueraufschlüsselung.
+|Basic |`urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic` |ja |Positionen, aber weniger Felder als EN 16931.
+|EN 16931 (Comfort) |`urn:cen.eu:en16931:2017` |ja |Vorgabe für neue Rechnungen. Das vollständige europäische Modell.
+|Extended |`urn:cen.eu:en16931:2017#conformant#urn:factur-x.eu:1p0:extended` |ja |Mehr als EN 16931. Die zusätzlichen Felder gibt es nur im Reiter *Alle Felder*.
+|XRechnung |`urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0` |ja |Für Rechnungen an deutsche Behörden erforderlich: braucht die Leitweg-ID als Käuferreferenz und Kontaktdaten von Verkäufer und Käufer.
+|===
+
+*Welches Profil ist zulässig?* Das entscheidet das Programm nicht, es bietet alle Profile an, weil es nicht wissen kann, was Sie brauchen. *Nicht jedes Profil ist in jedem Land als E-Rechnung gültig. Bitte prüfen Sie, welche Profile für Sie zulässig sind.* Soweit uns bekannt (November 2026, keine Rechtsberatung): Minimum und Basic WL gelten in Deutschland ab 2026 im B2B nicht als E-Rechnung; die französische Pflicht, die am 1. September 2026 beginnt, verlangt Rechnungen nach EN 16931; andere Länder (z. B. Polen, Spanien, Italien) verlangen eigene XML-Formate, kein hybrides PDF.
+
+*Versionen*
+
+* Die Rechnung wird mit Mustang 2.26.0 (August 2026) geprüft. Es enthält die Schematron-Regeln von Factur-X 1.09.2 für alle fünf Factur-X-Profile und die Regeln von XRechnung 3.x. Eine neue Version der Spezifikation braucht in der Regel eine neue Version von Mustang, siehe <<dependencies,Anhang: Abhängigkeiten>>.
+* Rechnungen mit der Leitlinien-ID einer anderen Version (z. B. `urn:zugferd.de:2p0:basic`) werden gelesen. Das Profil wird mit seinem Namen angezeigt, wenn es bekannt ist, sonst als „Other: <ID>“.
+* Noch nicht unterstützt: XRechnung 4.0 (seit September 2026 gibt es eine Vorabversion, die endgültige Version wird für das Frühjahr 2027 erwartet, XRechnung 3.0 bleibt mindestens bis 31. Juli 2027 gültig) und die Bruttorechnung, die für die nächste ZUGFeRD-Version geplant ist.
+
+[[wizards]]
+=== E-Rechnungs-Assistent
+
+Erstellt eine E-Rechnung auf Ihrem Briefbogen oder hängt eine an ein vorhandenes PDF an. Jeder Schritt zeigt, was fehlt; *Weiter* ist möglich, wenn nichts fehlt, und die Hilfe-Schaltfläche des Dialogs erklärt die Schritte.
+
+. *Daten und Seiten:* zwei Fragen auf einer Seite, jede Kombination ist möglich. *Rechnungsdaten:* neu eingeben oder mit einer Rechnungs-XML-Datei beginnen; Dokumenttyp und Profil werden hier gewählt, siehe <<profiles,Profile und Versionen>>. *Seiten:* ohne Briefbogen auf einer leeren Seite mit der Wahl des Papiers (siehe unten), auf einer Vorlage aus der Liste (die zuletzt benutzten und die im Ordner der Vorlagen), mit dem Ordner-Knopf daneben oder einer mit *Neue Vorlage...* angelegten, oder an ein vorhandenes PDF anhängen (dessen Seiten bleiben, wie sie sind). Die Wahl der Seiten wird für die nächste Rechnung gemerkt. Ist ein gewähltes PDF keine Vorlage (es enthält kein Layout), weist der Assistent darauf hin und hängt die Rechnung an dieses PDF an.
+. *Verkäufer*, *Käufer*, *Positionen* und *Zahlung:* die Rechnungsdaten, mit denselben Feldern und Vorlagen wie im Reiter Rechnung. Der Verkäufer wird für die nächste Rechnung gemerkt.
+. *Vorlage:* die gewählte <<templates,Vorlage>> (siehe unten) als Vorschau mit den Bereichen des Layouts, eine Prüfung der Vorlage, *Andere Vorlage...* und *Layout bearbeiten...*. Beim Anhängen an ein vorhandenes PDF entfällt der Schritt. Ohne Briefbogen wählen Sie im ersten Schritt das Papier: A3, A4, A5, Letter oder Legal, im Hoch- oder Querformat. Es ist das <<paper-size,Blattformat>> ihres Layouts. Die Auswahl wird sofort im Layout gespeichert, und alle Elemente werden übertragen; auf A5 werden Schrift und Tabellenspalten kleiner (80 %). Eine Seite im Querformat ist niedriger, eine Rechnung braucht deshalb eher eine zweite Seite. Der Name des Verkäufers steht oben, Kontakt und Steuernummern stehen in der Fußzeile, und auch die Folgeseiten sind leer. Die Seite und ihr Layout liegen als Vorlage `blank.pdf` im Ordner `.pdfixit/templates` Ihres Benutzerordners. Das Layout lässt sich bearbeiten und wird für die nächste Rechnung wieder benutzt; löschen Sie die Datei, wird das ursprüngliche Layout neu angelegt. Auch *Auf Vorgabe zurücksetzen* im Layout-Editor bietet das ursprüngliche Layout des Formats an.
+. *Prüfung:* Die Rechnung wird erzeugt und geprüft (EN 16931 und PDF/A-3), während Sie die Seiten ansehen. Probleme stehen in einer Liste mit einem Link zum Schritt oder zum Layout-Editor, der sie behebt. Die *PDF/A-Stufe* und die *Sprache der Rechnung* werden hier gewählt und gemerkt. *Fertigstellen* öffnet die Rechnung als aktuelles Dokument; sie ist erst mit *In Datei schreiben* gespeichert.
+
+*PDF/A-Stufe:* Eine erzeugte Rechnung ist PDF/A-3. Die Stufe ist *u* (Vorgabe: Text lässt sich extrahieren), *b* (einfach) oder *a* (mit formaler Struktur, siehe <<tagging,Stufe a>>). Sie wird im Schritt Prüfung gewählt und gemerkt, und `--pdfaLevel` setzt sie auf der Kommandozeile. Die erzeugte Rechnung hat keine eigene logische Struktur (keine Unterstützung für Screenreader); die Tags der Vorlage werden entfernt.
+
+[[templates]]
+=== Vorlagen und Layouts
+
+Eine *Vorlage* ist eine PDF-Datei: die Seiten eines Briefbogens und, als eingebettete Datei, das *Layout*, das sagt, wohin der Text kommt. Jeder PDF-Betrachter zeigt sie als Briefbogen, mit einem großen diagonalen „Vorlage“ auf Seite 1; das Programm entfernt beides, bevor es die Seiten benutzt, in eine Rechnung kommen sie nie. *Assistenten > Neue Vorlage...* beginnt mit einem Briefbogen-PDF aus einem beliebigen Programm (Word, LibreOffice, Druckerei, sogar ein Scan, ohne Platzhalter oder Markierungen) oder mit einer leeren Seite, mit den Positionen nach DIN 5008 (Form B). Das PDF des Briefbogens wird nie verändert: Die Vorlage ist eine neue Datei. Beim ersten Speichern schlägt der Editor den Ordner `Vorlagen` im Ordner `PDFixit` Ihrer Dokumente vor. Wählen Sie ein PDF, das noch keine Vorlage ist, bietet das Programm an, eine daraus anzulegen. Ändert ein anderes Programm die Vorlage, kann das eingebettete Layout verloren gehen.
+
+*Passwort:* *Passwort...* im Layout-Editor verschlüsselt die Vorlage (AES-256), auch die Bilder darin. Enthält sie eine Unterschrift, sollte sie ein Passwort haben, der Editor weist bei Bildern darauf hin. Das Programm fragt beim Öffnen danach und merkt es sich nur, bis es beendet wird; ein vergessenes Passwort lässt sich nicht wiederherstellen. Die erzeugten Rechnungen haben nie ein Passwort.
+
+Das Layout enthält:
+
+* die Bereiche der Felder (Nummer, Daten, Verkäufer, Käufer, Rücksendeangabe, Seitenzahl, ...) und den *Textbereich*, in dem Positionen, Summen, Zahlungsbedingungen und Bankverbindung von Seite zu Seite fließen;
+* die *Beschriftungen*, die das Programm vor die Werte druckt (auf Deutsch oder Englisch, wie für die Rechnung gewählt). Jede Beschriftung lässt sich verschieben oder löschen, denn ein Briefbogen druckt sie vielleicht schon;
+* einen *Schlusstext* und ein *Unterschriftsbild*, die mit dem Textbereich wandern. Das Bild wird in der Vorlage gespeichert, jeder, der die Datei bekommt, kann es sehen, außer sie hat ein Passwort;
+* einen *Zahlungs-QR-Code* („GiroCode“), mit festem Platz oder im Textbereich. Banking-Apps füllen damit eine Überweisung aus: Empfänger, IBAN, Zahlbetrag und Verwendungszweck (BT-83, im Schritt oder Reiter *Zahlung*), die Textvorlage des Verkäufers, wenn keiner angegeben ist (siehe <<text-templates,Textvorlagen>>), oder die Rechnungsnummer, wenn es auch keine Vorlage gibt. Eine gültige Gläubigerreferenz („RF...“) wird als solche übergeben. Der Code folgt der Richtlinie link:https://www.europeanpaymentscouncil.eu/sites/default/files/kb/file/2024-03/EPC069-12%20v3.1%20Quick%20Response%20Code%20-%20Guidelines%20to%20Enable%20the%20Data%20Capture%20for%20the%20Initiation%20of%20an%20SCT.pdf[EPC069-12, Version 3.1] des European Payments Council. Nötig sind ein Betrag in Euro von 0,01 bis 999999999,99, eine gültige IBAN und bei Konten außerhalb des Europäischen Wirtschaftsraums eine BIC. Sonst sowie bei Gutschriften, anderen Zahlungsarten (z. B. Lastschrift) und im Profil MINIMUM wird kein Code gedruckt und der Grund angezeigt. Zu lange Texte sind ein Fehler, sie werden nie gekürzt. Dieselben Daten müssen auch als Text auf der Rechnung stehen, damit der Zahler sie prüfen kann. In der fertigen Rechnung wird der Code gesucht; ist er nicht lesbar oder gibt es noch einen Zahlungscode mit anderen Daten, erscheint eine Warnung. Scannen Sie einen Probedruck, bevor Sie ein Layout verwenden;
+* die Quelle der *Folgeseiten*: Seite 2 der Vorlage (wird automatisch benutzt, wenn die Vorlage zwei Seiten hat), Seite 1 noch einmal, die erste Seite eines anderen PDFs oder eine leere Seite. Braucht eine lange Rechnung eine zweite Seite und die Vorlage hat nur eine, fragt der Assistent und merkt sich die Antwort im Layout.
+
+Ein Wert, der nicht in seinen Bereich passt, ist ein Fehler und wird nie abgeschnitten: Vergrößern Sie den Bereich im Layout-Editor.
+
+[[paper-size]]
+*Blattformat:* *Blattformat > Ändern...* im Layout-Editor legt die Größe der gedruckten Seiten fest: A3, A4, A5, Letter oder Legal, im Hoch- oder Querformat.
+
+* Ein Layout hat *eine* Anordnung, und zwar für das eingestellte Format. Bei einem neuen Format werden alle Elemente übertragen, für das alte wird nichts aufgehoben. Gespeichert wird erst mit *Speichern*.
+* Bei einem *Briefbogen* ist *Wie Vorlage* voreingestellt. Bei einem anderen Format bestimmen Sie, wie er auf das Blatt kommt: *Passend skalieren und zentrieren* oder *In Originalgröße platzieren (100 %)*. Für die Position gibt es Vorgaben (z. B. *Oben links*), die Eingabe in mm (von der linken oberen Ecke des Blatts, auch negativ) und das Ziehen in der Vorschau. Was außerhalb des Blatts liegt, wird abgeschnitten, darauf weist die Prüfung hin. Text, Muster und Links bleiben erhalten, die PDF-Datei selbst wird nicht geändert.
+* Liegt der Briefbogen vorher und nachher ganz auf dem Blatt, behalten die Elemente ihren Platz auf ihm. Sonst, wenn ein Element nicht mehr auf das Blatt passen würde, und bei der *erzeugten leeren Seite* werden sie an das neue Blatt angepasst: Elemente nahe am rechten Rand und unter dem Textbereich bleiben dort, und Elemente, die sich überlappen würden, werden schmaler. Bei gleicher Blattgröße bleiben sie dann, wo sie sind. Schriftgrößen bleiben zwischen 5 und 36 pt.
+* Die *Folgeseiten* haben eine eigene Einstellung (*Format Folgeseiten*), wenn sie eine eigene Vorlage haben: Seite 2 der Vorlage oder ein anderes PDF. Ändern Sie dann das Format von Seite 1, fragt der Editor, ob es auch für die Folgeseiten gelten soll. Entstehen sie aus Seite 1 oder sind sie leer, haben sie immer deren Format. Ändert sich mit der Quelle der Folgeseiten auch deren Größe, werden ihre Elemente ebenfalls übertragen. Die Tabelle hat auf allen Seiten dieselbe Breite, die des schmaleren Textbereichs. Sind die Folgeseiten viel schmaler als Seite 1 (z. B. A4 und A5), passt sie eventuell nicht, und die Prüfung der Rechnung meldet es.
+
+Drucken Sie in tatsächlicher Größe (100 %). Fensterumschläge und die Faltmarken sind für A4 im Hochformat.
+
+[[svg]]
+*SVG-Bilder:* *Hinzufügen > SVG importieren...* (oder *Durch SVG ersetzen...* in den Eigenschaften eines Bildes) wandelt ein SVG oder SVGZ in PDF-Pfade um: Das Bild bleibt in jeder Größe scharf und hat keine Auflösung. Verwendet wird die sichtbare Zeichnung ohne leeren Rand.
+
+Der Import zeigt zwei Ansichten nebeneinander: links, was jSVG zeichnet, rechts das PDF, wie es in die Rechnung kommt, gezeichnet von PDFBox. Beide werden gemeinsam gezoomt und verschoben (Strg+Mausrad, rechte Maustaste oder Leertaste mit Ziehen). Der rote Rahmen links ist der Teil, der ins PDF kommt, zuerst eng um das, was im SVG zu sehen ist. Ziehen Sie seine Kanten oder Ecken, um ihn kleiner oder größer zu machen: Größer gibt dem Bild einen durchsichtigen Rand und holt auch zurück, was über die Fläche des SVG hinausragt und dort abgeschnitten wird (zum Beispiel die Unterlänge eines „g“); dieser Teil ist blass gezeichnet. Zwei Schaltflächen setzen den Rahmen eng um den Inhalt oder auf die Fläche des SVG. Nach jeder Änderung wird das PDF neu erzeugt. Stimmt das PDF, speichert *Übernehmen* es im Layout. *Das SVG wird nicht geprüft*: Sie entscheiden anhand der beiden Ansichten.
+
+* *Gespeichert wird nur das PDF* im Layout (als Bild mit dem Format `pdf`), nicht das SVG. Um das Bild zu ändern, importieren Sie das SVG erneut.
+* Jeder Schritt, das Lesen und Zeichnen mit jSVG und das Umwandeln in PDF-Pfade, darf 2 Sekunden dauern. Ein SVG, das länger braucht, ist verdächtig und wird nicht importiert. Es wird nie etwas aus anderen Dateien oder Adressen nachgeladen.
+* Das PDF enthält, was jSVG zeichnet: Formen, Linien (als ihre Umrisse), Farbverläufe, Deckkraft und Beschneidungen. Text wird zu Pfaden. *Filter* (z. B. Schatten oder Unschärfe) zeichnet nur jSVG, das PDF hat die Formen ohne sie.
+* *Zuschneiden* blendet bei einem Vektorbild den Rest in der Rechnung aus; anders als bei PNG und JPEG ist er noch in der Rechnungsdatei.
+
+[[text-templates]]
+*Textvorlagen:* Texte können Felder der Rechnung enthalten. *Feld einfügen* bietet sie an, mit Beispielen für die Formate.
+
+* `+{number}+` wird durch den Wert des Feldes ersetzt. Werte werden eingesetzt, wie sie sind; Klammern darin haben keine Bedeutung.
+* `+{issueDate:MMMM yyyy}+` ist ein Datum mit einem Format. Möglich sind `d`, `dd` (Tag), `M`, `MM`, `MMM`, `MMMM` (Monat), `yy` und `yyyy` (Jahr) mit anderen Zeichen dazwischen. Das Format des Leistungszeitraums (`+{period:MM/yyyy}+`) gilt für beide Datumsangaben, derselbe Monat wird nur einmal gedruckt. Der Zahlbetrag kann `+{due:0.00}+` oder `+{due:#,##0.00}+` sein; die Trennzeichen richten sich nach der Sprache.
+* `+[, Kunde {buyer.customerId}]+` ist ein optionaler Teil: Er entfällt, wenn ein Feld darin leer ist. Optionale Teile lassen sich nicht verschachteln.
+* `+{{ }} [[ ]]+` drucken die Klammern selbst.
+
+Ein unbekanntes Feld, ein unmögliches Format oder eine fehlende Klammer ist ein Fehler, so wird ein Tippfehler nie gedruckt. Vorlagen gelten:
+
+* Im *Layout* für Texte und die Texte von Beschriftungen, wenn dort *Felder einsetzen* eingeschaltet ist. Datumsangaben und Beträge erscheinen in der gedruckten Sprache. Texte älterer Layouts ändern sich nicht.
+* In den *Rechnungsparteien* als Textvorlagen eines Verkäufers für den Verwendungszweck (BT-83), die Zahlungsbedingungen (BT-20) und den Hinweis (BT-22). Sie gelten, wenn der Text in der Rechnung leer ist; das Feld zeigt das Ergebnis in Grau, und es folgt späteren Änderungen der Rechnung. Das Ergebnis wird ins XML geschrieben, gedruckt und im Zahlungs-QR-Code verwendet. Es hängt nicht von der gedruckten Sprache ab: Ohne Format erscheinen Datumsangaben wie 2026-02-28 und der Zahlbetrag wie 931.15 EUR. Monatsnamen erscheinen in der Sprache des Programms. Was in die Rechnung eingetippt wird, ist nie eine Vorlage, und eine eingelesene Rechnung wird durch Vorlagen nicht geändert, außer Sie wählen für sie eine Verkäufervorlage aus (dann gelten sie für alle leeren Texte) oder leeren selbst einen Text (dann gilt für diesen Text die Textvorlage des passenden gespeicherten Verkäufers). Beim Aktualisieren einer Verkäufervorlage aus einer Rechnung bleiben ihre Textvorlagen erhalten.
+
+*Layout-Editor:* *Assistenten > Neue Vorlage...* oder *Vorlage bearbeiten...* (oder *Layout bearbeiten...* im Schritt Vorlage) zeigt die Seiten der Vorlage mit den eingezeichneten Bereichen. Bereiche werden mit der Maus verschoben und in der Größe geändert. Mehrere Bereiche werden mit Strg+Klick ausgewählt oder indem Sie von einer freien Stelle der Seite aus einen Rahmen um sie ziehen, und gemeinsam verschoben. *Gruppieren* hält sie zusammen: Wer später einen davon zieht, verschiebt die ganze Gruppe (*Auflösen* in den Eigenschaften trennt sie wieder). Bereiche rasten an den Kanten und Mitten anderer Bereiche und an *Hilfslinien* ein, die Sie aus den Linealen an den Rändern der Seite ziehen (und zum Entfernen aus der Seite heraus); halten Sie beim Ziehen Strg gedrückt, um etwas frei zu platzieren. Hilfslinien werden in der Vorlage gespeichert und nie gedruckt. Gezoomt (Schaltflächen oder Strg und Mausrad) und verschoben (Pfeiltasten oder Ziehen mit der rechten Maustaste oder bei gehaltener Leertaste) wird die Seite wie im Schwärzen-Dialog. Die Liste der Elemente enthält die Felder des Textbereichs in ihrer Reihenfolge, und ein Feld stellt Schriftgröße, Ausrichtung, Beschriftungen und die Folgeseiten ein. Ein Feld lässt sich mehrmals drucken, zum Beispiel eine USt-IdNr.: *Hinzufügen* bietet es noch einmal mit einem eigenen Bereich an. Im Textbereich darf jedes Feld nur einmal stehen, Positionen und Summen werden deshalb nur einmal gedruckt. Bei einzeiligen Feldern mit Beschriftung davor, die mit gleichem linken Rand untereinander stehen (zum Beispiel IBAN und BIC), beginnen die Werte hinter der breitesten Beschriftung, wie in einer Tabelle; *Werte untereinander ausrichten* in den Einstellungen schaltet das ab. *In Text-Element umwandeln* in den Beschriftungs-Eigenschaften eines festen Feldes legt ein Text-Element mit der Beschriftung an ihre Stelle und schaltet die Beschriftung ab; Feld und Text bilden eine Gruppe, die Felder einer ausgerichteten Spalte werden zusammen umgewandelt. Dann lässt sich die Beschriftung wie jeder Text gestalten. *Eigener Abstand davor* in den Eigenschaften eines Elements des Textbereichs legt den Abstand zum Element davor fest (sonst 3 mm, zwischen aufeinanderfolgenden einzeiligen Feldern keiner; nie am Seitenanfang). In den Eigenschaften eines Bildes stellen Sie seine Drehung und seine Deckkraft ein, und *Zuschneiden...* wählt den Teil, der gedruckt wird, die Vorlage behält das ganze Bild. Bei PNG und JPEG ist der Rest nicht in der Rechnung; bei einem <<svg,Vektorbild>> ist er nur ausgeblendet. *Auflösung* macht die Rechnung kleiner (nicht bei <<svg,importierten SVGs>>, sie haben keine): Ein Bild mit mehr Pixeln, als seine gedruckte Größe braucht, wird auf 300, 200, 150 oder 100 dpi verkleinert (voreingestellt ist das Original). Der Editor zeigt, wie viel es vorher und nachher belegt. Es wird nur verkleinert, wenn es dadurch weniger belegt, und die Vorlage behält das Original. Zeigen mehrere Elemente dasselbe Bild, richtet sich die Auflösung nach dem, das die meisten Pixel braucht. Ein Bild mit festem Platz passt immer in seinen Bereich, auch gedreht. *Beispieldaten* füllt die Seite mit einer erfundenen Rechnung, so sehen Sie die Wirkung beim Arbeiten; Warnungen sagen, wenn ein Bereich Text der Vorlage enthält, die Seite verlässt oder zu klein ist. *Auf Vorgabe zurücksetzen* ersetzt alle Elemente durch eine Vorgabe: DIN 5008 Form A oder B für einen Briefbogen oder *Moderne Rechnung* für eine Seite ohne Briefkopf. Diese Vorgaben sind für A4. Die moderne Rechnung druckt auch Absender, Bankverbindung und Steuernummern. In den Eigenschaften der Positionen stellen Sie die Dicke der Tabellenlinien (0 für keine Linie), die Hintergrundfarben der Kopfzeile und der Positionen (auch nur für jede zweite Position) und deren Überstand über den Text ein, in denen der Summen die Linie über dem Gesamtbetrag. Schrift, Folgeseiten und Hilfslinien bleiben erhalten. *Faltmarken* druckt Linien am linken Rand von Seite 1, an denen der Brief gefaltet wird (DIN 5008 für A4: Form A bei 87 und 192 mm, Form B bei 105 und 210 mm von oben). Ihre Länge wird in mm vom Blattrand aus eingestellt; die meisten Drucker lassen die ersten 4 bis 5 mm weg. Beim Zurücksetzen auf eine Vorgabe der DIN 5008 wechseln eingeschaltete Faltmarken zu deren Form. *Speichern* schreibt die Vorlage; bei einer neuen fragt es, wohin. *Speichern unter...* schreibt sie unter einem anderen Namen, vorgeschlagen ist der Ordner `Vorlagen` in `Dokumente/PDFixit` (er wird beim ersten Auswählen oder Speichern einer Vorlage angelegt); danach bearbeitet der Editor die neue Datei, und im Assistenten wird sie für die Rechnung verwendet. Der Editor bleibt offen; *Schließen* beendet ihn und fragt nach, wenn Änderungen nicht gespeichert sind.
+
+[[letter]]
+=== Brief
+*Assistenten > Brief* (oder die Karte auf der Startseite) schreibt einen Brief nach DIN 5008 auf einer Briefvorlage. Links stehen Vorlage, Sprache, Absender, Empfänger und der Text, rechts die Seiten, wie sie gedruckt werden; sie werden einen Moment nach jeder Änderung neu erzeugt. Darunter stehen die Meldungen, zum Beispiel ein Text, der nicht in seinen Bereich passt.
+
+* *Vorlage:* Eine Briefvorlage ist eine eigene Vorlage, keine Rechnungsvorlage: *Neue Vorlage...* fragt, ob sie für Rechnungen oder für Briefe ist, und eine Briefvorlage bietet im Layout-Editor die Felder des Briefs an (Datum, Ihr und Unser Zeichen, Betreff, Anrede, Text, Grußformel, Unterzeichner, die Felder von Absender und Empfänger und die Seitenzahl). Die Vorgaben sind DIN 5008 Form A und B mit Anschriftfeld, Informationsblock und dem fließenden Text im Textbereich. *Leere Seite* verwendet eine erzeugte Seite ohne Briefbogen (`blank-letter.pdf` im Ordner `.pdfixit/templates`), mit dem Namen des Absenders oben und Steuernummern und Bankverbindung in der Fußzeile. Eine Rechnungsvorlage lässt sich für Briefe nicht wählen und eine Briefvorlage nicht für Rechnungen.
+* *Absender und Empfänger* kommen aus den gespeicherten Rechnungsparteien: Absender ist ein Verkäufer, Empfänger ein Käufer oder eine frei eingegebene Anschrift. Das Land steht nur in der Anschrift, wenn es ein anderes als das des Absenders ist.
+* *Text:* Absätze werden durch eine Leerzeile getrennt und laufen auf die Folgeseiten weiter, die Grußformel bleibt beim letzten Absatz. Betreff, Anrede, Text und Grußformel können Felder enthalten, z. B. `+{buyer.contactName}+` oder `+{date:d. MMMM yyyy}+`, wie die <<text-templates,Textvorlagen>>; *Feld einfügen* setzt eines dort ein, wo zuletzt der Cursor stand. Hervorhebungen und Listen gibt es nicht.
+* Legt die Vorlage nicht fest, woher die Folgeseiten kommen, sind sie leer; die Vorschau weist darauf hin.
+
+*Fertigstellen* öffnet den Brief als PDF/A-3u in dem PDF-Fenster, aus dem der Assistent gestartet wurde; gespeichert ist er erst mit *In Datei schreiben*. Der Brief enthält seine Daten als angehängte Datei `pdfixit-letter.json` (ohne die Vorlage selbst, nur ihren Dateinamen). *Brief öffnen...* liest sie wieder ein, um den Brief zu ändern: Die Vorlage wird unter den zuletzt benutzten Briefvorlagen und im Ordner der Vorlagen gesucht, sonst wird die leere Seite verwendet. Vorlage und Sprache werden für den nächsten Brief gemerkt. Das Brieffenster bleibt neben diesem Fenster offen und schließt sich mit ihm.
+
+[[invoice-overview]]
+=== Rechnungsübersicht
+*Assistenten > Rechnungsübersicht* (oder die Karte auf der Startseite) listet die E-Rechnungen eines Ordners auf: Wählen Sie den Ordner, mit oder ohne Unterordner, und klicken Sie auf *Einlesen*. Gelesen werden PDF-Dateien mit angehängten Rechnungsdaten (ZUGFeRD 1 und 2, Factur-X, XRechnung CII) und XML-Rechnungen (CII sowie UBL, wie es XRechnung verwendet); andere Dateien werden übergangen. Die Tabelle zeigt Nummer, Datum, Art, Verkäufer, Käufer, Netto, Steuer, Brutto, Währung, die Arten der Dateien, die Datei und einen Hinweis und wird per Klick auf einen Spaltenkopf sortiert. Darunter stehen die Summen der angezeigten Rechnungen, eine Zeile je Währung.
+
+* Brutto ist der Gesamtbetrag mit Steuer (BT-112), nicht der Zahlbetrag: Eine Anzahlung ändert ihn nicht.
+* Gutschriften zählen negativ.
+* Die Dateien einer Rechnung (gleicher Verkäufer und gleiche Nummer, zum Beispiel das PDF und sein XML) sind eine Zeile und werden einmal gezählt; die Daten kommen aus der XML-Datei, wenn es eine gibt. Der Pfeil vor der Nummer (oder die Pfeiltaste nach rechts) zeigt die Dateien. Ein PDF ohne Rechnungsdaten gehört zur Rechnung einer Datei mit demselben Namen im selben Ordner oder zu der Rechnung, mit deren Nummer sein Name oder sein Ordner beginnt (`RE-1 Lieferschein.pdf`, `RE-1/Anlage.pdf`); andere PDFs ohne Rechnungsdaten werden übergangen. Weichen die Dateien einer Rechnung in Datum, Bruttobetrag oder Währung voneinander ab, wird die Rechnung als Fehler angezeigt und nicht gezählt.
+* Dateien, die nicht gelesen werden können (beschädigt, mit Passwort geschützt), stehen mit dem Grund in der Liste und werden nicht gezählt.
+
+Der Filter über der Tabelle beschränkt die Liste auf einen Zeitraum (*Datum von*, *bis*) und auf Verkäufer und Käufer, deren Name den eingegebenen Text enthält; die Felder bieten die Namen der Liste an. Solange ein Filter gesetzt ist, werden nicht lesbare Dateien ausgeblendet. Ein Doppelklick öffnet ein PDF in dem Fenster, zu dem die Übersicht gehört, eine XML-Datei im Programm, das das System dafür vorsieht; auf einer Rechnung öffnet er ihr PDF. Das Kontextmenü einer Zeile bietet außerdem *Im Standardprogramm öffnen*. Der Kopier-Knopf neben *Schließen* legt die angezeigten Rechnungen (je eine Zeile) und die Summen als Text mit Tabulatoren zwischen den Spalten in die Zwischenablage, zum Einfügen in eine Tabellenkalkulation; Beträge und Datumsangaben stehen im Format der Systemeinstellungen, Beträge ohne Tausendertrennzeichen. Die Übersicht bleibt neben ihrem PDF-Fenster offen und schließt sich mit ihm.
+
+[%unbreakable]
+=== PDFixit Rechnungsmanager
+*PDFixit Rechnungsmanager* (ein eigener Eintrag im Startmenü) hält die Dokumente einer Firma in einem Ordner: die Rechnungen unter `invoices/<Jahr>/`, die Briefe, die Vorlagen, das Adressbuch (`contacts.json`), die Einstellungen mit den eigenen Identitäten und den Mahnstufen (`business.json`) und die Zahlungen und versandten Mahnungen (`ledger.json`). Neue Rechnungen und Briefe entstehen mit den Assistenten von PDFixit; eine Rechnung bekommt die nächste Nummer der Firma und wird unter ihr abgelegt. Rechnungen werden nie geändert: Ihr Status wird berechnet. Der Rechnungsmanager und die PDF-Fenster von PDFixit laufen als ein Programm: Ein Start des einen, während das andere offen ist, öffnet sein Fenster dort, und das Programm endet, wenn sein letztes Fenster geschlossen wird.
+
+* *Übersicht:* was offen ist, was überfällig ist (hervorgehoben), was als Nächstes fällig wird, wie viele Mahnungen fällig sind und was in diesem Monat und in diesem Jahr bezahlt wurde. *Anzeigen* führt zur Liste dieser Rechnungen.
+* *Rechnungen:* die Rechnungen des Ordners, gruppiert wie in der Rechnungsübersicht, mit den Spalten *Offen*, *Status* (offen, teilweise bezahlt, überfällig, bezahlt, storniert, Gutschrift) und *Gemahnt* (die letzte Mahnstufe und ihr Datum). Die Filter wählen ein Jahr und einen Status, z. B. _Mahnung fällig_. Weichen die Dateien einer Rechnung in Datum, Bruttobetrag oder Währung voneinander ab, wird sie als Fehler angezeigt und fehlt in Summen und Status, bis sie übereinstimmen. Ein Doppelklick öffnet das PDF einer Rechnung in einem neuen PDFixit-Fenster; das Kontextmenü einer Zeile bietet außerdem *Im Standardprogramm öffnen*.
+* *Zahlungen:* *Zahlungen...* listet die Zahlungen der gewählten Rechnung und erfasst eine neue (Datum, Betrag, Notiz); als Betrag steht zuerst der offene. Eine falsche Zahlung wird dort entfernt. Eine Rechnung ist überfällig, wenn ihr Fälligkeitsdatum vorbei ist; eine Rechnung ohne Fälligkeitsdatum ist so viele Tage nach ihrem Datum fällig, wie das Zahlungsziel sagt (*Einstellungen*, anfangs 14 Tage).
+* *Stornieren:* *Stornieren...* startet den Rechnungsassistenten mit den Daten der gewählten Rechnung als Gutschrift, die sich auf sie bezieht (BT-25), mit der nächsten Nummer und dem heutigen Datum. Sobald sie gespeichert ist, gilt die Rechnung als storniert; eine Gutschrift über einen Teil des Betrags verringert, was offen ist.
+* *Mahnen:* *Mahnen...* schreibt eine Zahlungserinnerung oder Mahnung für die gewählte überfällige Rechnung: Der Briefassistent öffnet sich mit dem Kunden als Empfänger, der Rechnungsnummer als unserem Zeichen und Betreff und Text der nächsten Mahnstufe. Sobald der Brief gespeichert ist (unter `letters/<Jahr>/`), wird die Mahnung vermerkt; der Zahlungsdialog zeigt die versandten Mahnungen und entfernt die letzte, falls sie versehentlich vermerkt wurde. Die Stufen stehen unter *Einstellungen > Mahnungen*: wann jede fällig ist (Tage nach dem Fälligkeitsdatum oder nach der Mahnung davor), welche Frist sie setzt, ihr Betreff und ihr Text. Die Texte können die Werte der Rechnung (`{invoice}`, `{invoiceDate}`, `{dueDate}`, `{gross}`, `{paid}`, `{open}`, `{deadline}`, `{level}`) und die Felder eines Briefs enthalten; Anrede und Grußformel ergänzt der Brief. Eine neue Firma hat drei Stufen: Zahlungserinnerung, 1. Mahnung und letzte Mahnung. Der Brief wird in der Sprache des Programms gedruckt.
+* *Kontakte:* das Adressbuch mit dem, was je Kunde offen ist, und die Rechnungen des gewählten Kontakts mit Status und Summen.
+
+Was aus den Rechnungen gelesen wurde, steht in `.invoice-cache.json` im Ordner; so werden nur neue und geänderte Dateien erneut gelesen.
+
+== Einstellungen
+
+=== Sprache der Oberfläche
+
+Das Menü _Optionen > Sprache_ stellt die Sprache der Oberfläche ein: die Systemvorgabe oder eine der mitgelieferten Sprachen (derzeit Englisch und Deutsch). +
+Nach einer Änderung fragt das Programm, ob es sofort neu gestartet werden soll. Ein Neustart baut alle Fenster in der neuen Sprache neu auf: Jedes PDF-Fenster behält sein Dokument samt ungeschriebenen Änderungen, seine Position und Größe; der Rechnungsmanager behält seine Firma und seinen Reiter. Solange ein Dialog offen ist (z. B. ein Brief), wird nur _Später_ angeboten: Die Sprache ändert sich dann beim nächsten Start des Programms oder wenn sie nach dem Schließen des Dialogs erneut gewählt wird.
+
+=== „Look-And-Feel“ wechseln
+
+Zwischen den FlatLaf-Themen Dunkel/Hell oder den Systemvorgaben umschalten. +
+Die Einstellung wird in den Benutzereinstellungen gespeichert.
+
+[[cli]]
+== Kommandozeile (CLI)
+
+Wenn Sie das Werkzeug aus einer *CI/CD-Pipeline* oder einem Skript aufrufen möchten, steht die Kommandozeile zur Verfügung. +
+Ich setze Grundkenntnisse im Umgang mit der Kommandozeile voraus.
+
+*Voraussetzungen:*
+
+* Das aktuelle Verzeichnis Ihrer Shell (z. B. Bash) ist das Hauptverzeichnis der Distribution.
+* Eine *Java Runtime Environment (JRE)* ist installiert – _für Umgebungen ohne Display siehe unten_.
+
+Die Hilfe der Kommandozeile zeigen Sie so an:
+
+[source%unbreakable,console]
+----
+java -cp "$(printf %s: lib/*.jar)" com.bw.pdfixit.Main -h
+----
+
+Mit `--debug` erscheinen Debug-Ausgaben und Stacktraces. Die Option funktioniert auch zusammen mit Dateinamen, um die Oberfläche im Debug-Modus zu starten (für Oberfläche oder exe können Sie auch die Systemeigenschaft `pdfixit.debug=true` setzen).
+
+=== Kommandozeilenoptionen
+
+Die Optionen der Kommandozeile, nach Aufgaben geordnet. Wie das Werkzeug von der Kommandozeile gestartet wird, steht unter <<cli,Kommandozeile (CLI)>>. Optionen mit einem Wert werden als `--option <wert>` geschrieben; Dateinamen mit Leerzeichen und Kennwörter mit Sonderzeichen müssen in Anführungszeichen stehen. Jede Option hat eine Kurzform, die stattdessen verwendet werden kann (z. B. `-s` für `--split`).
+
+*Dateien:* Alle angegebenen PDF-Dateien werden geladen; die erste ist die Grundlage, die anderen werden angehängt (siehe `--merge` für eine andere Art). Das Ergebnis wird in die mit `--out` angegebene Datei geschrieben. Ohne `--out` und ohne weitere Optionen werden die Dateien stattdessen im Fenster geöffnet.
+
+[cols="2,2,5"]
+|===
+|Option |Kurz |Bedeutung
+
+3+^|*Dateien und Seiten*
+
+|`--out <Datei>`
+|`-out`
+|Die Datei, in die das Ergebnis geschrieben wird.
+
+|`--merge <start>-<anzahl>-<überspringen>`
+|`-m`
+|Mischt die Seiten weiterer Dateien in die erste, statt sie anzuhängen. `5-2-3` beginnt vor Seite 5 der ersten Datei, fügt 2 Seiten der nächsten Datei ein, überspringt 3 Seiten, fügt die nächsten 2 ein usw., bis alle Seiten eingefügt sind.
+
+|`--split <Seiten pro Datei>`
+|`-s`
+|Teilt das Ergebnis in mehrere Dateien mit der angegebenen Seitenzahl. Die Namen werden um eine Nummer erweitert.
+
+3+^|*Kennwörter und Berechtigungen*
+
+|`--originalpassword <Kennwort>`
+|`-pw`
+|Das Kennwort zum Öffnen der angegebenen Datei, falls sie geschützt ist. Bei `--generateInvoice` das Passwort der Vorlage.
+
+|`--userpassword <Kennwort>`
+|`-upw`
+|Benutzerkennwort des Ergebnisses: nötig, um es zu öffnen.
+
+|`--ownerpassword <Kennwort>`
+|`-opw`
+|Besitzerkennwort des Ergebnisses: nötig, um die Berechtigungen zu ändern. Die folgenden Berechtigungen wirken nur, wenn es gesetzt ist.
+
+3+^|*Berechtigungen* (nur wirksam, wenn ein Besitzerkennwort gesetzt ist; ohne Angabe ist nichts erlaubt; `--no-canPrint` usw. schalten es ausdrücklich aus)
+
+|`--canPrint`
+|`-cpt`
+|Drucken erlauben.
+
+|`--canModify`
+|`-cmd`
+|Ändern des Dokuments erlauben.
+
+|`--canExtractContent`
+|`-cec`
+|Kopieren von Text und Bildern erlauben.
+
+|`--canExtractForAccessibility`
+|`-cea`
+|Kopieren von Inhalt für Screenreader erlauben.
+
+|`--canFillInForm`
+|`-cff`
+|Ausfüllen von Formularen erlauben.
+
+|`--canAssemble`
+|`-cas`
+|Einfügen, Entfernen und Drehen von Seiten erlauben.
+
+|`--canModifyAnnotations`
+|`-cma`
+|Ändern von Anmerkungen (Kommentare, Signieren) erlauben.
+
+3+^|*Signieren*
+
+|`--certificate <p12-Datei>`
+|`-cert`
+|Signiert das Ergebnis mit dem Zertifikat der Datei.
+
+|`--certificatePassword <Kennwort>`
+|`-cpw`
+|Das Kennwort der Zertifikatsdatei.
+
+3+^|*Schwärzen*
+
+|`--redactText <regex>`
+|`-rt`
+|Entfernt Text, der zum regulären Ausdruck passt. Kann mehrfach angegeben werden.
+
+|`--redactArea <Seite>:<x>,<y>,<Breite>,<Höhe>`
+|`-ra`
+|Entfernt einen rechteckigen Bereich. Die Werte sind in Punkt (1/72 Zoll) von der linken oberen Seitenecke angegeben, z. B. `--redactArea 1:50,100,200,20`. Kann mehrfach angegeben werden.
+
+3+^|*E-Rechnung*
+
+|`--extractInvoice <xml-Datei>`
+|`-ei`
+|Speichert das Rechnungs-XML des Dokuments in einer Datei.
+
+|`--attachInvoice <xml-Datei>`
+|`-ai`
+|Hängt das Rechnungs-XML an das Dokument an.
+
+|`--removeInvoice`
+|`-ri`
+|Entfernt die Rechnung. Nötig, um ein Dokument mit Rechnung zu schwärzen, da die Rechnungsdaten nicht geschwärzt würden.
+
+|`--validateInvoice`
+|`-vi`
+|Prüft, ob die entstehende Datei eine gültige E-Rechnung ist.
+
+3+^|*Rechnung erzeugen* (braucht kein Eingabe-PDF; nicht kombinierbar mit anderen Optionen außer `--out` und `--debug`)
+
+|`--generateInvoice <xml-Datei>`
+|`-gi`
+|Druckt das Rechnungs-XML (CII, ZUGFeRD / Factur-X / XRechnung) auf die mit `--template` angegebene Vorlage, hängt das XML an und schreibt das Ergebnis nach `--out`. Das Ergebnis wird geprüft (PDF/A-3 und EN 16931) und nur geschrieben, wenn es gültig ist.
+
+|`--template <pdf-Datei>`
+|`-tp`
+|Die <<templates,Vorlage>>: Briefbogen und Layout in einer PDF-Datei, angelegt im Layout-Editor. Sie wird nie verändert. Hat sie ein Passwort, wird es mit `--originalpassword` angegeben.
+
+|`--continuation <template\|page1\|blank\|pdf-Datei>`
+|`-co`
+|Die Quelle der Folgeseiten einer langen Rechnung, wenn das Layout keine nennt: Seite 2 der Vorlage, Seite 1 noch einmal, leere Seiten oder die erste Seite eines PDFs. Die Vorlage wird nicht verändert. Das Programm fragt nie: Eine lange Rechnung auf einer einseitigen Vorlage ist ohne diese Option ein Fehler (Exit-Code 20).
+
+|`--pdfaLevel <a\|b\|u>`
+|`-pl`
+|Die PDF/A-3-Stufe. Vorgabe: die Einstellung des E-Rechnungs-Assistenten, sonst `u`.
+
+|`--language <de\|en>`
+|`-lg`
+|Die Sprache der gedruckten Rechnung (Beschriftungen, Datum, Beträge). Vorgabe: die Einstellung des E-Rechnungs-Assistenten, sonst die Sprache des Programms.
+
+3+^|*Prüfungen und Sonstiges*
+
+|`--validatePdfa`
+|`-vp`
+|Prüft, ob die entstehende Datei dem PDF-Standard (PDF/A) entspricht, den sie angibt.
+
+|`--extractXmp <xmp-Datei>`
+|`-ex`
+|Speichert die XMP-Metadaten des Dokuments in einer Datei.
+
+|`--debug`
+|
+|Zeigt ausführliche Meldungen zur Fehlersuche.
+
+|`--help`
+|`-h`
+|Zeigt den Hilfetext mit allen Optionen.
+
+|`-Dpdfixit.lang=en`
+|
+|Legt die Sprache (`en`, `de`) für einen Aufruf fest. Es ist eine Java-Systemeigenschaft und steht vor dem Programmnamen.
+|===
+
+*Beispiele* (hinter dem Startbefehl):
+
+* Zwei Dateien zusammenführen und mit einem Kennwort schützen: `--out ergebnis.pdf --userpassword geheim a.pdf b.pdf`
+* Eine Datei in Teile zu 10 Seiten aufteilen: `--out teil.pdf --split 10 gross.pdf`
+* Einen Bereich auf Seite 1 schwärzen: `--out geschwaerzt.pdf --redactArea 1:50,100,200,20 in.pdf`
+* Eine Rechnung anhängen: `--out rechnung.pdf --attachInvoice rechnung.xml in.pdf`
+* Eine Rechnung auf einen Briefbogen drucken: `--out rechnung.pdf --generateInvoice rechnung.xml --template "briefbogen - Vorlage.pdf" --pdfaLevel u --language de`
+* Dasselbe, mit den Folgeseiten nach Seite 1 des Briefbogens: `--out rechnung.pdf --generateInvoice rechnung.xml --template "briefbogen - Vorlage.pdf" --continuation page1`
+
+*Auf der Kommandozeile nicht verfügbar:* Umwandeln in einen PDF-Standard (nur Prüfen), Ersetzen oder Zusammenführen von Schriften, Erzeugen der Rechnungsdaten (nötig ist eine fertige XML-Datei; Editor und Assistent erzeugen sie), Bearbeiten des Layouts (der Layout-Editor), Komprimierung umschalten, Seiten drehen oder entfernen.
+
+=== Exit-Codes
+
+[%unbreakable,cols="1,6"]
+|===
+|Code |Bedeutung
+
+|0  |Erfolg.
+|1  |Unerwarteter Fehler, siehe Fehlerausgabe (Stacktrace mit `--debug`).
+|2  |Keine Eingabedateien angegeben oder ungültige Kommandozeilenargumente.
+|3  |Keine Ausgabedatei (`--out`) angegeben.
+|4  |Fehlerhaftes `--merge`-Argument (nicht `<start>-<anzahl>-<überspringen>`).
+|5  |Ungültige Zahl im `--merge`-Argument.
+|6  |Fehlerhaftes `--redactText`- oder `--redactArea`-Argument.
+|7  |`--validateInvoice` oder `--validatePdfa` zusammen mit `--split`.
+|8  |`--extractInvoice` angegeben, das Dokument enthält aber keine Rechnung.
+|9  |Schwärzen eines Dokuments mit Rechnung verlangt, aber `--removeInvoice` fehlt.
+|10 |Das Rechnungs-XML (`--attachInvoice`, `--generateInvoice`), die Vorlage, ein PDF für die Folgeseiten oder das Zertifikat (`--certificate`) existiert nicht.
+|11 |Die Validierung des Ergebnisses konnte nicht ausgeführt werden.
+|12 |Das Ergebnis ist keine gültige Rechnung (`--validateInvoice` oder die erzeugte Rechnung).
+|13 |Die angehängte Rechnung wäre kein konformes PDF/A-3- bzw. EN-16931-Dokument. Das Dokument bleibt unverändert.
+|14 |Eine Eingabedatei kann nicht geladen (z. B. falsches oder fehlendes Kennwort, defekte Datei) oder nicht zusammengeführt werden. Es wird keine Ausgabe geschrieben.
+|15 |Das Ergebnis ist nicht PDF/A-konform (`--validatePdfa`).
+|16 |`--extractXmp` angegeben, das Dokument enthält aber keine XMP-Metadaten.
+|17 |Ungültige Argumente von `--generateInvoice`: kein `--template`, eine Vorlagen-Option ohne `--generateInvoice`, ein unbekannter Wert für `--pdfaLevel`, `--language` oder `--continuation` oder eine Kombination mit Eingabedateien oder anderen Optionen.
+|18 |Das Rechnungs-XML von `--generateInvoice` kann nicht gelesen werden oder seine Daten sind unvollständig. Es wird nichts geschrieben.
+|19 |Vorlage oder Erzeugung meldeten Fehler (zum Beispiel ein PDF ohne Layout, ein fehlendes oder falsches Passwort oder ein Wert, der nicht in seinen Bereich passt). Sie werden mit Element und Seite aufgelistet. Es wird nichts geschrieben.
+|20 |Die Rechnung braucht mehr Seiten als die einseitige Vorlage hat und `--continuation` fehlt.
+|===
+
+*Hinweis:* Die Kommandozeile unterstützt derzeit nur einen Teil des gesamten Funktionsumfangs. +
+Fragen Sie gerne nach, wenn Sie eine bestimmte Funktion brauchen.
+
+=== Umgebungen ohne Display (headless)
+
+Da das Werkzeug für die ganze Arbeit *PDFBox* verwendet, gibt es für Umgebungen ohne Display einige Besonderheiten:
+
+* *Keine GUI für die Kommandozeile:* +
+Bei Verwendung der Kommandozeile wird die Oberfläche nicht erzeugt, sie sollte also auf einem System ohne Display (Server) laufen.
+* *AWT-Abhängigkeit:* +
+PDFBox verwendet intern einige Klassen des *Abstract Window Toolkit (AWT)*. Diese setzen unter Umständen eine *vollständige JRE* voraus, selbst wenn die Anwendung „unsichtbar“ ohne physisches Display läuft. +
+*Risiko bei rein headless-fähiger JRE:* Eine _rein_ headless-fähige JRE kann beim Erzeugen einer AWT-Klasse einen Fehler auslösen. Die Kommandozeile lässt sich zwar auf einem System ohne Display verwenden, eine ausdrücklich _rein_ headless konfigurierte JRE kann aber Probleme machen.
+
+*Empfehlung:* Probieren Sie es aus. Der Erfolg hängt von der verwendeten headless-JRE ab.
+
+include::{readme-dir}/README.de.adoc[tag=license]
+
+[[appendix-pdf-standards]]
+== Anhang: PDF-Standards
+
+Ein PDF-Standard ist eine Vereinbarung darüber, was ein PDF enthalten darf, damit es überall und lange gleich funktioniert. Das Programm kann die folgenden setzen und, soweit einfach, reparieren:
+
+[cols="1,2,4"]
+|===
+|Standard |Zweck |Besonderheiten
+
+|PDF/A-1b
+|Archivierung (älteste)
+|Sieht überall gleich aus. Keine Transparenz, keine Anhänge (eine E-Rechnung geht verloren), keine Komprimierung der Dateistruktur. Prüfbar.
+
+|PDF/A-1a
+|Archivierung
+|Wie 1b, dazu eine Struktur für Screenreader. Das Programm ergänzt nur eine formale Struktur, siehe <<tagging,Stufe a>>.
+
+|PDF/A-2b
+|Archivierung
+|Wie 1b, erlaubt aber Transparenz und kleinere Dateien. Keine Anhänge außer PDF/A-Dateien (eine E-Rechnung geht verloren).
+
+|PDF/A-2u
+|Archivierung
+|Wie 2b, dazu zuverlässiges Kopieren des Textes. Das Programm kann die nötigen Tabellen nicht für alle Schriften erzeugen; die Prüfung sagt es.
+
+|PDF/A-2a
+|Archivierung
+|Wie 2u, dazu eine Struktur für Screenreader (das Programm ergänzt nur eine formale, siehe <<tagging,Stufe a>>).
+
+|PDF/A-3b
+|Archivierung, E-Rechnungen
+|Wie 2b, aber beliebige Dateien dürfen angehängt sein. Wird für E-Rechnungen (ZUGFeRD / Factur-X) verwendet.
+
+|PDF/A-3u, PDF/A-3a
+|Archivierung, E-Rechnungen
+|Wie 3b, dazu zuverlässiges Kopieren des Textes (u) bzw. eine Struktur für Screenreader (a, das Programm ergänzt nur eine formale, siehe <<tagging,Stufe a>>).
+
+|PDF/A-4
+|Archivierung (neueste)
+|Beruht auf einer neueren PDF-Version. Vereinfachte Stufen.
+
+|PDF/A-4e
+|Archivierung
+|Wie 4, auch für 3D- und technische Inhalte.
+
+|PDF/A-4f
+|Archivierung
+|Wie 4, Anhänge sind erlaubt.
+
+|PDF/X-1a, X-3, X-4
+|Austausch von Druckdaten
+|Farben und Seitenrahmen müssen festgelegt sein. Das Programm setzt Informationen, Trim-Box, sRGB-Ausgabeintent und Schriften. X-4 erlaubt Transparenz. Nicht prüfbar.
+
+|PDF/UA-1
+|Barrierefreiheit
+|Von Screenreadern lesbar. Das Programm setzt Sprache, Titelanzeige und Tab-Reihenfolge, kann aber die Struktur nicht erzeugen. Nicht prüfbar.
+
+|PDF/E-1
+|Technische Dokumente
+|Austausch technischer Dokumente. Nur deklariert. Nicht prüfbar.
+
+|PDF/VT-1
+|Druck mit variablen Daten
+|Z. B. Serienbriefe. Nur deklariert. Nicht prüfbar.
+|===
+
+Im Zweifel: *PDF/A-3b* für E-Rechnungen und *PDF/A-2b* für reine Archivierung.
+
+[[dependencies]]
+== Anhang: Abhängigkeiten
+
+Die vom Werkzeug verwendeten Bibliotheken und Schriften (die Versionen stehen in `build.gradle`). Der Code benötigt Java 17 oder neuer.
+
+[cols="2,3,5",options="header"]
+|===
+|Bibliothek |Verwendet für |Aufgabe
+
+|https://pdfbox.apache.org[Apache PDFBox] (`pdfbox`, `fontbox`)
+|PDF-Verarbeitung
+|Liest und schreibt PDF-Dateien und rendert die Seiten für Vorschaubilder und Seitenbilder. Liefert außerdem die Dokumentstruktur zum Zusammenführen, Aufteilen, Drehen, Löschen, Schwärzen, Verschlüsseln und Signieren sowie die Schriften für die Textextraktion.
+
+|https://commons.apache.org/proper/commons-logging/[Commons Logging]
+|Protokollierung von PDFBox
+|PDFBox schreibt seine Meldungen darüber. Die Version ist auf die von PDFBox verwendete festgelegt.
+
+|https://www.bouncycastle.org/java.html[Bouncy Castle] (`bcprov`, `bcpkix`)
+|Digitale Signaturen
+|Erzeugt die PKCS#7-Signatur und verarbeitet die Zertifikate, wenn eine Datei mit `--certificate` signiert wird.
+
+|https://www.mustangproject.org[Mustang] (`library`, `validator`)
+|E-Rechnungen (ZUGFeRD / Factur-X)
+|Hängt das Rechnungs-XML an ein PDF/A-3-Dokument an, ergänzt die E-Rechnungs-Metadaten und validiert PDF/A-3 und die EN-16931-Regeln. Version 2.26.0 enthält die Regeln von ZUGFeRD 2.5.2 / Factur-X 1.09.2.
+
+|https://github.com/qos-ch/slf4j[SLF4J] (`slf4j-nop`)
+|Protokollierung von Mustang
+|Verwirft die Log-Ausgaben von Mustang, die sonst die Konsole stören würden.
+
+|https://verapdf.org[veraPDF] (`core`, `validation-model`, `metadata-fixer`, `feature-reporting`)
+|PDF/A-Validierung
+|Prüft ein Dokument gegen die deklarierte PDF/A-Stufe und repariert die XMP-Metadaten. veraPDF steht unter Doppellizenz (GPL 3 oder MPL 2.0), dieses Werkzeug verwendet es unter der https://www.mozilla.org/MPL/2.0/[Mozilla Public License 2.0]. Es wird nicht verändert, der Quellcode liegt unter https://github.com/veraPDF/veraPDF-library. Die Lizenzen aller Bibliotheken stehen in `THIRD-PARTY-LICENSES.txt` neben dem Jar.
+
+|https://github.com/FasterXML/jackson[Jackson] (`jackson-databind`)
+|JSON
+|Speichert die Verkäufer- und Käufervorlagen in `~/.pdfixit/parties.json`. Die Version ist die von Mustang verwendete.
+
+|https://www.formdev.com/flatlaf/[FlatLaf] (`flatlaf`, `flatlaf-fonts-inter`, `flatlaf-fonts-jetbrains-mono`, `flatlaf-fonts-roboto`, `flatlaf-fonts-roboto-mono`)
+|Benutzeroberfläche
+|Das moderne Look-And-Feel einschließlich heller und dunkler Themen sowie die Schriften Inter, JetBrains Mono, Roboto und Roboto Mono.
+
+|https://github.com/bweng20/jSVGIcon[jSVGIcon]
+|Symbole, SVG-Bilder
+|Wandelt die SVG-Dateien der Symbole (z. B. `calendar.svg`) in Swing-Icons um, die mit der Schriftgröße skalieren, und <<svg,importierte SVGs>> in Formen, die als PDF-Pfade geschrieben werden.
+
+|https://github.com/zxing/zxing[ZXing] (`core`)
+|QR-Codes
+|Erzeugt den Zahlungs-QR-Code einer Rechnung und findet die QR-Codes einer Seite. Das Projekt ist im Wartungsmodus: Es bekommt Fehlerkorrekturen, aber keine neuen Funktionen.
+
+|https://picocli.info[picocli]
+|Kommandozeile
+|Verarbeitet die Kommandozeilenoptionen, erzeugt den Hilfetext und die Exit-Codes. Der Annotation-Processor `picocli-codegen` prüft beim Kompilieren die Optionsannotationen.
+
+|https://fonts.google.com/specimen/Arimo[Arimo, Tinos, Cousine] (mitgelieferte `.ttf`-Dateien)
+|Ersatzschriften
+|Metrisch kompatible Ersatzschriften für Arial/Helvetica, Times und Courier. Sie werden eingebettet, wenn für PDF/A-3 Schriften fehlen, und im Menü _Schriften_ angeboten. Lizenziert unter der Apache License 2.0.
+
+|link:src/main/resources/fonts/SymbolNeuEuro.ttf[Symbol Neu Euro] (mitgelieferte `.ttf`-Datei, basierend auf https://archive.debian.org/debian/pool/main/f/fonts-croscore/fonts-croscore_1.23.0.orig.tar.gz[Symbol Neu der Chrome OS Core Fonts 1.23.0])
+|Ersatzschrift für Symbol
+|Metrisch kompatibler Ersatz für die Schrift Symbol (griechische Buchstaben, mathematische Zeichen). Sie wird eingebettet, wenn Symbol in einem Dokument für PDF/A-3 fehlt. Lizenziert unter der Apache License 2.0. Die Schrift wurde um das Euro-Zeichen (Code 0xA0) aus Arimo erweitert und deshalb umbenannt.
+
+|https://junit.org/junit5/[JUnit 5]
+|Tests
+|Führt die Unit-Tests aus (nur Test-Scope, nicht Teil der Anwendung).
+|===

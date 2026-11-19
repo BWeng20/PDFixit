@@ -15,7 +15,9 @@ import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
+import java.awt.Rectangle;
 import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -31,7 +33,7 @@ import java.util.Map;
 /**
  * Manages the party presets of the invoice editor: one list for sellers and buyers, and an editor for the
  * selected entry. Each entry says if it is offered as seller, as buyer or both.<br>
- * The presets are stored in {@link InvoiceData#partiesFile()} when the dialog is closed with "Save".
+ * The presets are stored in their file (e.g. {@link InvoiceData#partiesFile()}) when the dialog is closed with "Save".
  */
 public class PartySettingsDialog extends JDialog {
 
@@ -140,7 +142,12 @@ public class PartySettingsDialog extends JDialog {
         JPanel editorPanel = new JPanel(new BorderLayout());
         editorPanel.setBorder(BorderFactory.createLineBorder(UIManager.getColor("Separator.foreground")));
         editorPanel.add(editor, BorderLayout.NORTH);
-        center.add(editorPanel, BorderLayout.CENTER);
+        // The form grows with the lines of its texts.
+        JScrollPane editorScroll = new JScrollPane(editorPanel, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        editorScroll.setBorder(null);
+        editorScroll.getVerticalScrollBar().setUnitIncrement(16);
+        center.add(editorScroll, BorderLayout.CENTER);
 
         HtmlLabel location = new HtmlLabel(I18n.t("party.storedIn", file.toAbsolutePath()));
         location.setForeground(UIManager.getColor("Label.disabledForeground"));
@@ -176,29 +183,34 @@ public class PartySettingsDialog extends JDialog {
             list.setSelectedIndex(0);
         selectionChanged();
         pack();
+        // Room for the scroll bar, so it doesn't cover the form. The buttons must be on the screen.
+        Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        setSize(Math.min(getWidth() + editorScroll.getVerticalScrollBar().getPreferredSize().width, usable.width),
+                Math.min(getHeight(), usable.height));
         setMinimumSize(getSize());
     }
 
     /**
      * Shows the dialog (modal).
      *
+     * @param file The presets, e.g. {@link InvoiceData#partiesFile()}.
      * @return True if the presets were saved.
      */
-    public static boolean showDialog(Component parent) {
-        return showDialog(parent, null, null, null).saved();
+    public static boolean showDialog(Component parent, Path file) {
+        return showDialog(parent, file, null, null, null).saved();
     }
 
     /**
      * Shows the dialog (modal) with the values of a party of an invoice taken over into the presets (not yet saved):
      * the hint or best matching entry is updated, if there is none a new entry is added.
      *
+     * @param file     The presets, e.g. {@link InvoiceData#partiesFile()}.
      * @param proposal Values to take over, null to just edit the presets.
      * @param hint     The preset the party was chosen from, may be null.
      * @param role     Role of the party in the invoice.
      */
-    public static Result showDialog(Component parent, Party proposal, Party hint, Role role) {
+    public static Result showDialog(Component parent, Path file, Party proposal, Party hint, Role role) {
         Window owner = parent instanceof Window w ? w : SwingUtilities.getWindowAncestor(parent);
-        Path file = InvoiceData.partiesFile();
         List<Party> parties;
         try {
             parties = InvoiceData.loadParties(file);

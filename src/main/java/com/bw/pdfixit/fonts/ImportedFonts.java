@@ -2,7 +2,7 @@ package com.bw.pdfixit.fonts;
 
 import com.bw.pdfixit.Log;
 import com.bw.pdfixit.SafeFile;
-import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.Preferences;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -44,7 +44,7 @@ public final class ImportedFonts {
      * "fonts.json" in the settings directory, e.g. <code>{"fonts": [{"name": "My Font", "path": "C:/fonts/my.ttf"}]}</code>.
      */
     public static Path file() {
-        return InvoiceData.settingsDirectory().resolve("fonts.json");
+        return Preferences.settingsDirectory().resolve("fonts.json");
     }
 
     /**

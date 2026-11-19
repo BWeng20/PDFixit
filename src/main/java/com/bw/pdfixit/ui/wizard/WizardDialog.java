@@ -4,29 +4,51 @@ import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.ui.HelpDialog;
 import com.bw.pdfixit.ui.RoundSvgButton;
 import com.bw.pdfixit.ui.UI;
+import com.formdev.flatlaf.util.UIScale;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.CellRendererPane;
 import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTable;
 import javax.swing.Timer;
 import javax.swing.UIManager;
+import javax.swing.border.Border;
+import javax.swing.border.CompoundBorder;
+import javax.swing.border.TitledBorder;
+import javax.swing.plaf.UIResource;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Window;
+import java.awt.event.ContainerAdapter;
+import java.awt.event.ContainerEvent;
+import java.awt.event.ContainerListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.geom.Path2D;
+import java.util.Arrays;
 import java.util.List;
 
 /**
- * A modal dialog that leads through the steps of a wizard: the list of the steps on the left (it shows where the user
- * is), the current step on the right, and below it the problem line and the buttons. Next and Finish are only enabled
- * if the step has no problems.
+ * A modal dialog that leads through the steps of a wizard: the steps as a strip on the left (the current one marked
+ * with an arrow to the right, the ones still to come gray), the current step on the right, and below it the problem line and the buttons. Next and Finish are only enabled
+ * if the step has no problems. The text of the dialog is a little larger than elsewhere: a wizard is a tool of its own
+ * that leads the user, also with readable text.
  */
 public class WizardDialog extends JDialog {
 
@@ -34,6 +56,21 @@ public class WizardDialog extends JDialog {
     private final CardLayout cards = new CardLayout();
     private final JPanel stepPanel = new JPanel(cards);
     private final JLabel[] stepLabels;
+    /**
+     * The fonts of the steps in the strip, the current one in bold.
+     */
+    private Font stepFont;
+    private Font currentStepFont;
+    /**
+     * The strip of the steps; it paints the arrow of the current one.
+     */
+    private final JPanel strip = new JPanel() {
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            paintStrip((Graphics2D) g);
+        }
+    };
     private final JLabel problemLabel = new JLabel(" ");
     private final JButton back = new JButton(I18n.t("wizard.back"));
     private final JButton next = new JButton(I18n.t("wizard.next"));
@@ -64,18 +101,17 @@ public class WizardDialog extends JDialog {
             }
         });
 
-        JPanel list = new JPanel();
-        list.setLayout(new BoxLayout(list, BoxLayout.Y_AXIS));
-        list.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 16));
+        strip.setLayout(new BoxLayout(strip, BoxLayout.Y_AXIS));
+        strip.setBorder(BorderFactory.createEmptyBorder(12, 0, 12, 0));
         stepLabels = new JLabel[steps.size()];
         for (int i = 0; i < steps.size(); ++i) {
             stepLabels[i] = new JLabel((i + 1) + ". " + steps.get(i).title());
-            stepLabels[i].setBorder(BorderFactory.createEmptyBorder(3, 0, 3, 0));
-            list.add(stepLabels[i]);
+            stepLabels[i].setBorder(BorderFactory.createEmptyBorder(6, 14, 6, 14 + TIP));
+            strip.add(stepLabels[i]);
             stepPanel.add(steps.get(i).component(), String.valueOf(i));
         }
-        list.add(Box.createVerticalGlue());
-        stepPanel.setBorder(BorderFactory.createEmptyBorder(12, 4, 8, 12));
+        strip.add(Box.createVerticalGlue());
+        stepPanel.setBorder(BorderFactory.createEmptyBorder(12, 14, 8, 12));
 
         // Help button like in the redaction dialog, only if the wizard has a help text (see setHelp).
         help.setToolTipText(I18n.t("common.help"));
@@ -104,9 +140,23 @@ public class WizardDialog extends JDialog {
         });
         cancel.addActionListener(e -> dispose());
 
-        add(list, BorderLayout.WEST);
+        add(strip, BorderLayout.WEST);
         add(stepPanel, BorderLayout.CENTER);
         add(bottom, BorderLayout.SOUTH);
+        enlargeAll(getContentPane());
+        stepFont = stepLabels[0].getFont();
+        currentStepFont = stepFont.deriveFont(Font.BOLD);
+        // As wide as the widest step in bold: the strip doesn't change its width from step to step.
+        int width = 0;
+        for (JLabel label : stepLabels) {
+            label.setFont(currentStepFont);
+            width = Math.max(width, label.getPreferredSize().width);
+        }
+        for (JLabel label : stepLabels) {
+            Dimension size = new Dimension(width, label.getPreferredSize().height);
+            label.setPreferredSize(size);
+            label.setMaximumSize(size);
+        }
         getRootPane().setDefaultButton(next);
         goTo(0);
         pack();
@@ -141,6 +191,116 @@ public class WizardDialog extends JDialog {
     }
 
     /**
+     * How much larger the text of a wizard is, in points at 100 %; scaled like the rest of the user interface.
+     */
+    private static final float LARGER = 2;
+    /**
+     * The client property with the larger font a component got here.
+     */
+    private static final String LARGER_FONT = "WizardDialog.largerFont";
+    /**
+     * Gives the components that the steps add later, e.g. the findings of a check, the larger text, too.
+     */
+    private final ContainerListener added = new ContainerAdapter() {
+        @Override
+        public void componentAdded(ContainerEvent e) {
+            enlargeAll(e.getChild());
+        }
+    };
+
+    /**
+     * Gives a component and all in it the larger text, once. The renderers of lists and tables are left out: they take
+     * the font of their list or table.
+     */
+    private void enlargeAll(Component c) {
+        if (c instanceof CellRendererPane)
+            return;
+        if (c instanceof JComponent j) {
+            enlarge(j);
+            for (Border border = j.getBorder(); border != null; ) {
+                if (border instanceof TitledBorder titled && titled.getTitleFont() instanceof UIResource)
+                    titled.setTitleFont(larger(titled.getTitleFont()));
+                if (border instanceof CompoundBorder compound) {
+                    if (compound.getInsideBorder() instanceof TitledBorder titled
+                            && titled.getTitleFont() instanceof UIResource)
+                        titled.setTitleFont(larger(titled.getTitleFont()));
+                    border = compound.getOutsideBorder();
+                } else
+                    border = null;
+            }
+        }
+        if (c instanceof Container container) {
+            if (!Arrays.asList(container.getContainerListeners()).contains(added))
+                container.addContainerListener(added);
+            for (Component child : container.getComponents())
+                enlargeAll(child);
+        }
+    }
+
+    private static void enlarge(JComponent c) {
+        // A component without a font of its own takes the one of its parent.
+        if (!c.isFontSet() || c.getFont().equals(c.getClientProperty(LARGER_FONT)))
+            return;
+        Font font = c.getFont();
+        Font larger = larger(font);
+        c.putClientProperty(LARGER_FONT, larger);
+        if (c instanceof JTable table)
+            table.setRowHeight(Math.round(table.getRowHeight() * larger.getSize2D() / font.getSize2D()));
+        c.setFont(larger);
+    }
+
+    /**
+     * Whole points: with a fraction the letters are spaced unevenly.
+     */
+    private static Font larger(Font font) {
+        return font.deriveFont((float) Math.round(font.getSize2D() + UIScale.scale(LARGER)));
+    }
+
+    /**
+     * The width of the tip of the arrow of the current step.
+     */
+    private static final int TIP = 12;
+
+    /**
+     * The background of the strip, a little darker (in a dark theme lighter) than the dialog, and the arrow of the
+     * current step in the color of a selection.
+     */
+    private void paintStrip(Graphics2D g) {
+        Color background = strip.getBackground();
+        Color foreground = UIManager.getColor("Label.foreground");
+        g.setColor(mix(background, foreground == null ? Color.BLACK : foreground, 0.06));
+        g.fillRect(0, 0, strip.getWidth(), strip.getHeight());
+        if (current < 0)
+            return;
+        Rectangle r = stepLabels[current].getBounds();
+        double right = strip.getWidth();
+        double middle = r.y + r.height / 2.0;
+        Path2D arrow = new Path2D.Double();
+        arrow.moveTo(0, r.y);
+        arrow.lineTo(right - TIP, r.y);
+        arrow.lineTo(right, middle);
+        arrow.lineTo(right - TIP, r.y + r.height);
+        arrow.lineTo(0, r.y + r.height);
+        arrow.closePath();
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setColor(selection("List.selectionBackground", new Color(38, 117, 191)));
+        g2.fill(arrow);
+        g2.dispose();
+    }
+
+    private static Color selection(String key, Color fallback) {
+        Color color = UIManager.getColor(key);
+        return color == null ? fallback : color;
+    }
+
+    private static Color mix(Color a, Color b, double share) {
+        return new Color((int) Math.round(a.getRed() + (b.getRed() - a.getRed()) * share),
+                (int) Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * share),
+                (int) Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * share));
+    }
+
+    /**
      * The index of the next step in the direction, past the skipped ones; -1 if there is none.
      */
     private int neighbour(int direction) {
@@ -171,11 +331,13 @@ public class WizardDialog extends JDialog {
     }
 
     private void updateButtons() {
-        Font normal = UIManager.getFont("Label.font");
+        Color text = UIManager.getColor("Label.foreground");
         for (int i = 0; i < stepLabels.length; ++i) {
-            stepLabels[i].setFont(i == current ? normal.deriveFont(Font.BOLD) : normal);
+            stepLabels[i].setFont(i == current ? currentStepFont : stepFont);
+            stepLabels[i].setForeground(i == current ? selection("List.selectionForeground", Color.WHITE) : text);
             stepLabels[i].setEnabled(i <= current && !steps.get(i).skipped());
         }
+        strip.repaint();
         List<String> problems = steps.get(current).problems();
         boolean ok = problems.isEmpty();
         if (ok) {

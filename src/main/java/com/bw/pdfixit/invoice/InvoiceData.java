@@ -1,7 +1,11 @@
 package com.bw.pdfixit.invoice;
 
+import com.bw.pdfixit.template.TextTemplate;
+import com.bw.pdfixit.template.model.FieldCatalog;
+import com.bw.pdfixit.template.model.FieldDef;
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.Log;
+import com.bw.pdfixit.Preferences;
 import com.bw.pdfixit.SafeFile;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -25,6 +29,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -69,18 +74,12 @@ public final class InvoiceData {
     public static final String TYPE_CREDIT_NOTE = "381";
 
     /**
-     * The settings directory of the application in the user home, e.g. for the seller and buyer presets.
-     */
-    public static Path settingsDirectory() {
-        return Path.of(System.getProperty("user.home"), ".pdfixit");
-    }
-
-    /**
-     * "parties.json" in the {@link #settingsDirectory() settings directory}: the presets for sellers and buyers
-     * as one list, e.g. <code>{"parties": [{"name": ..., "asSeller": true, "asBuyer": false}, ...]}</code>.
+     * "parties.json" in the {@link Preferences#settingsDirectory() settings directory}: the presets for sellers and buyers
+     * as one list, e.g. <code>{"parties": [{"name": ..., "asSeller": true, "asBuyer": false}, ...]}</code>.<br>
+     * These are the global presets. Other files of the same format may be used instead, the editors get the file.
      */
     public static Path partiesFile() {
-        return settingsDirectory().resolve("parties.json");
+        return Preferences.settingsDirectory().resolve("parties.json");
     }
 
     private static final String PARTIES_KEY = "parties";
@@ -138,24 +137,19 @@ public final class InvoiceData {
     }
 
     /**
-     * Reads all presets from {@link #partiesFile()}. Errors are logged.
+     * Reads the presets offered for a role. Errors are logged.
      *
+     * @param file The presets, e.g. {@link #partiesFile()}.
      * @return The parties, empty if there are none or the file can't be read.
      */
-    public static List<Party> loadParties() {
+    public static List<Party> loadParties(Path file, Role role) {
+        List<Party> parties;
         try {
-            return loadParties(partiesFile());
+            parties = loadParties(file);
         } catch (IOException e) {
-            Log.error("Failed to read %s: %s", partiesFile(), e.getMessage());
+            Log.error("Failed to read %s: %s", file, e.getMessage());
             return new ArrayList<>();
         }
-    }
-
-    /**
-     * Reads the presets offered for a role from {@link #partiesFile()}. Errors are logged.
-     */
-    public static List<Party> loadParties(Role role) {
-        List<Party> parties = loadParties();
         parties.removeIf(p -> !p.hasRole(role));
         return parties;
     }
@@ -297,6 +291,39 @@ public final class InvoiceData {
     }
 
     /**
+     * The fields the text templates of the seller can use. Not the texts that are made of the templates.
+     */
+    public static final Set<String> TEMPLATE_FIELDS = Set.of("number", "issueDate", "deliveryDate", "period",
+            "periodStart", "periodEnd", "dueDate", "due", "buyerReference", "seller.name", "seller.street",
+            "seller.zip", "seller.city", "seller.state", "seller.country", "seller.vatId", "seller.taxId",
+            "seller.email", "seller.contactName", "seller.phone", "seller.accountHolder", "seller.iban", "seller.bic",
+            "buyer.name", "buyer.customerId", "buyer.street", "buyer.zip", "buyer.city", "buyer.state",
+            "buyer.country", "buyer.vatId", "buyer.taxId", "buyer.email");
+
+    /**
+     * The fields of {@link #TEMPLATE_FIELDS} with their formats, see {@link TextTemplate}.
+     */
+    public static Map<String, FieldDef.Format> templateFields() {
+        Map<String, FieldDef.Format> fields = new HashMap<>(FieldCatalog.of(InvoiceDocument.ID).textFields());
+        fields.keySet().retainAll(TEMPLATE_FIELDS);
+        return fields;
+    }
+
+    /**
+     * The texts a seller can have a template for.
+     */
+    public enum TemplateText {
+        REFERENCE, TERMS, NOTE
+    }
+
+    /**
+     * The texts the templates of the {@link #seller} are used for if they are empty. All of them for a new invoice.
+     * None for an invoice that was read, so it is never changed by them, until the user chooses a preset as its seller
+     * (all of them) or empties a text (this one).
+     */
+    public final Set<TemplateText> templateTexts = EnumSet.allOf(TemplateText.class);
+
+    /**
      * Guideline id (BT-24), see {@link #PROFILE_EN16931} and {@link #PROFILE_XRECHNUNG}.
      * An invoice may use another one.
      */
@@ -315,13 +342,35 @@ public final class InvoiceData {
      * Dates of the XML that couldn't be read (caption to text), e.g. a month format without a day.
      */
     private final Map<String, String> unreadableDates = new HashMap<>();
+    /**
+     * The caption of the due date in {@link #unreadableDates}.
+     */
+    private static final String DUE_DATE = "Due date";
     public String currency = "EUR";
     /**
      * Reference of the buyer (BT-10). For XRechnung this is the "Leitweg-ID".
      */
     public String buyerReference;
+    /**
+     * The remittance information (BT-83): what the buyer should put in the payment. See {@link #remittance()}.
+     */
+    public String paymentReference;
     public String paymentTerms;
+    /**
+     * The values that were set by {@link #applyBuyerPaymentDefaults} and {@link #updateDueDate}. As long as the invoice
+     * has them, they follow the buyer and the issue date; other values are those of the user.
+     */
+    private String defaultTerms;
+    private LocalDate defaultDueDate;
+    /**
+     * True if the buyer has days until due, but there was no issue date yet.
+     */
+    private boolean dueDateWaits;
     public String note;
+    /**
+     * Number of the preceding invoice (BT-25), e.g. the invoice a cancellation invoice (credit note) cancels.
+     */
+    public String precedingInvoice;
     /**
      * Reason for items without VAT, e.g. "Kleinunternehmer gemäß § 19 UStG".
      * If set, new or changed items with 0% are "exempt" (category E), otherwise "zero rated" (category Z).
@@ -414,7 +463,7 @@ public final class InvoiceData {
          */
         ACCOUNT_DETAILS,
         /**
-         * Street, postcode and city of the seller.
+         * Street, postcode, city and state of the seller.
          */
         SELLER_ADDRESS, SELLER_EMAIL,
         /**
@@ -502,7 +551,15 @@ public final class InvoiceData {
             if (!isSet(l.unit))
                 problems.add(I18n.t("check.item.unit", n));
         }
-        if (supports(Field.PAYMENT) && dueDate == null && !isSet(paymentTerms))
+        if (supports(Field.NOTE))
+            checkTemplate(problems, note, TemplateText.NOTE, seller.noteTemplate, I18n.t("editor.note"));
+        if (supports(Field.PAYMENT)) {
+            checkTemplate(problems, paymentTerms, TemplateText.TERMS, seller.termsTemplate,
+                    I18n.t("invoice.paymentTerms"));
+            checkTemplate(problems, paymentReference, TemplateText.REFERENCE, seller.referenceTemplate,
+                    I18n.t("paymentCode.text"));
+        }
+        if (supports(Field.PAYMENT) && dueDate == null && !isSet(paymentTermsText()))
             problems.add(I18n.t("check.dueOrTerms"));
         if (isXRechnung()) {
             if (!isSet(buyerReference))
@@ -534,8 +591,9 @@ public final class InvoiceData {
     }
 
     /**
-     * Takes the default payment terms of the buyer (from a preset) over into the invoice, where the invoice has none:
-     * the terms if they are empty, the due date (days after the issue date) if it is empty.
+     * Takes the default payment terms of the buyer (from a preset) over into the invoice: the terms and the due date
+     * (days after the issue date), each if it is empty or still the one of the buyer before. If the new buyer has none,
+     * the one of the buyer before is removed.
      *
      * @return True if something was changed.
      */
@@ -543,14 +601,65 @@ public final class InvoiceData {
         if (!supports(Field.PAYMENT))
             return false;
         boolean changed = false;
-        if (!isSet(paymentTerms) && isSet(buyer.paymentTerms)) {
-            paymentTerms = buyer.paymentTerms.trim();
-            changed = true;
+        if (!isSet(paymentTerms) || paymentTerms.equals(defaultTerms)) {
+            defaultTerms = isSet(buyer.paymentTerms) ? buyer.paymentTerms.trim() : null;
+            if (defaultTerms != null || isSet(paymentTerms)) {
+                changed = !Objects.equals(paymentTerms, defaultTerms);
+                paymentTerms = defaultTerms;
+            }
         }
-        if (dueDate == null && buyer.paymentDays != null && issueDate != null) {
-            dueDate = issueDate.plusDays(buyer.paymentDays);
-            changed = true;
+        if (dueDate == null || dueDate.equals(defaultDueDate)) {
+            dueDateWaits = issueDate == null && buyer.paymentDays != null;
+            changed |= setDefaultDueDate();
         }
+        return changed;
+    }
+
+    /**
+     * Tells which preset the buyer belongs to, after a new invoice was started from the data of another one. A missing
+     * due date is calculated. Terms and a due date that are those of the preset follow the buyer and the issue date
+     * from now on, all others stay as they are.
+     *
+     * @param preset Null if the buyer belongs to none.
+     * @return True if the due date was changed.
+     */
+    public boolean useBuyerPreset(Party preset) {
+        buyer.paymentTerms = preset == null ? null : preset.paymentTerms;
+        buyer.paymentDays = preset == null ? null : preset.paymentDays;
+        // A due date that can't be read is not missing.
+        if (preset == null || !supports(Field.PAYMENT) || unreadableDates.containsKey(DUE_DATE))
+            return false;
+        if (isSet(paymentTerms) && isSet(preset.paymentTerms) && paymentTerms.trim().equals(preset.paymentTerms.trim()))
+            defaultTerms = paymentTerms;
+        if (dueDate == null) {
+            dueDateWaits = issueDate == null && preset.paymentDays != null;
+            return setDefaultDueDate();
+        }
+        if (issueDate != null && preset.paymentDays != null && dueDate.equals(issueDate.plusDays(preset.paymentDays)))
+            defaultDueDate = dueDate;
+        return false;
+    }
+
+    /**
+     * Calculates the due date again after the issue date was changed. One that was entered or removed by the user stays
+     * as it is.
+     *
+     * @return True if it was changed.
+     */
+    public boolean updateDueDate() {
+        // While a date is typed there is none for a moment.
+        if (!supports(Field.PAYMENT) || issueDate == null)
+            return false;
+        if (dueDate == null ? !dueDateWaits : !dueDate.equals(defaultDueDate))
+            return false;
+        dueDateWaits = false;
+        return setDefaultDueDate();
+    }
+
+    private boolean setDefaultDueDate() {
+        defaultDueDate = issueDate == null || buyer.paymentDays == null ? null : issueDate.plusDays(buyer.paymentDays);
+        boolean changed = !Objects.equals(dueDate, defaultDueDate);
+        dueDate = defaultDueDate;
         return changed;
     }
 
@@ -627,6 +736,7 @@ public final class InvoiceData {
      */
     public static InvoiceData fromXml(byte[] xml) throws IOException {
         InvoiceData d = new InvoiceData(CiiXml.parse(xml));
+        d.templateTexts.clear();
         d.readFromDocument();
         return d;
     }
@@ -642,6 +752,12 @@ public final class InvoiceData {
         // Reading is the real test: it must work before anything of this object is replaced.
         probe.readFromDocument();
         document = parsed;
+        defaultTerms = null;
+        defaultDueDate = null;
+        dueDateWaits = false;
+        templateTexts.clear();
+        // They belong to the seller before.
+        seller.copyTemplates(new Party());
         readFromDocument();
     }
 
@@ -665,7 +781,6 @@ public final class InvoiceData {
         set(exchanged, number, "ID");
         set(exchanged, isSet(documentCode) ? documentCode : TYPE_INVOICE, "TypeCode");
         setDate(exchanged, issueDate, "IssueDateTime");
-        writeNote(exchanged);
 
         Element tx = ensure(root, "SupplyChainTradeTransaction");
         boolean items = hasItems();
@@ -691,12 +806,125 @@ public final class InvoiceData {
         setDate(settlement, supports(Field.PERIOD) ? periodEnd : null, "BillingSpecifiedPeriod", "EndDateTime");
         set(settlement, upper(currency), "InvoiceCurrencyCode");
         writeBankAccount(settlement);
-        set(settlement, supports(Field.PAYMENT) ? paymentTerms : null, "SpecifiedTradePaymentTerms", "Description");
         setDate(settlement, supports(Field.PAYMENT) ? dueDate : null, "SpecifiedTradePaymentTerms", "DueDateDateTime");
+        set(settlement, isProfile("minimum") ? null : precedingInvoice, "InvoiceReferencedDocument", "IssuerAssignedID");
 
-        if (items)
-            return InvoiceTotals.update(root, vatExemptionReason);
-        return InvoiceTotals.updateWithoutItems(root, vatAmounts, hasVatBreakdownWithoutItems(), vatExemptionReason);
+        Totals totals = items ? InvoiceTotals.update(root, vatExemptionReason)
+                : InvoiceTotals.updateWithoutItems(root, vatAmounts, hasVatBreakdownWithoutItems(), vatExemptionReason);
+        // After the sums: a template can contain the amount due.
+        writeNote(exchanged);
+        set(settlement, supports(Field.PAYMENT) ? referenceText() : null, "PaymentReference");
+        set(settlement, supports(Field.PAYMENT) ? paymentTermsText() : null, "SpecifiedTradePaymentTerms",
+                "Description");
+        return totals;
+    }
+
+    // ---------------------------------------------------------------- text templates
+
+    /**
+     * Fills a template with the values of this invoice. The result is part of the XML, so the values don't depend on
+     * the printed language: dates are like 2026-02-28, amounts like 931.15 EUR, countries are codes. Names of months
+     * (only with a format) are in the language of the program. Call {@link #totals()} before if the amount due
+     * matters.
+     *
+     * @throws IllegalArgumentException If there is an error in the template, with a readable message.
+     */
+    public String fill(String template) {
+        TextTemplate parsed = TextTemplate.parse(template, templateFields());
+        Map<String, LocalDate> dates = new HashMap<>();
+        dates.put("issueDate", issueDate);
+        dates.put("deliveryDate", deliveryDate);
+        dates.put("dueDate", dueDate);
+        dates.put("periodStart", periodStart);
+        dates.put("periodEnd", periodEnd);
+        Map<String, String> values = new HashMap<>();
+        dates.forEach((id, date) -> values.put(id, date == null ? "" : date.toString()));
+        values.put("period", TextTemplate.period(values.get("periodStart"), values.get("periodEnd"), I18n.getLocale()));
+        BigDecimal due = xmlDue();
+        values.put("due", due == null ? "" : (due.toPlainString() + " " + (isSet(currency) ? upper(currency) : "")).trim());
+        values.put("number", number);
+        values.put("buyerReference", buyerReference);
+        putParty(values, "seller.", seller);
+        putParty(values, "buyer.", buyer);
+        values.put("buyer.customerId", buyer.customerId);
+        values.replaceAll((id, value) -> value == null ? "" : value.trim());
+        Map<String, BigDecimal> amounts = new HashMap<>();
+        if (due != null)
+            amounts.put("due", due);
+        return parsed.fill(values, dates, amounts, I18n.getLocale());
+    }
+
+    private static void putParty(Map<String, String> values, String prefix, Party p) {
+        values.put(prefix + "name", p.name);
+        values.put(prefix + "street", p.street);
+        values.put(prefix + "zip", p.zip);
+        values.put(prefix + "city", p.city);
+        values.put(prefix + "state", p.state);
+        values.put(prefix + "country", upper(p.country));
+        values.put(prefix + "vatId", p.vatId);
+        values.put(prefix + "taxId", p.taxId);
+        values.put(prefix + "email", p.email);
+        values.put(prefix + "contactName", p.contactName);
+        values.put(prefix + "phone", p.phone);
+        values.put(prefix + "accountHolder", p.accountHolder);
+        values.put(prefix + "iban", p.iban);
+        values.put(prefix + "bic", p.bic);
+    }
+
+    /**
+     * The text of the invoice if it has one, otherwise the one of the template.
+     *
+     * @return Null if there is none, or if there is an error in the template (see {@link #check()}).
+     */
+    private String textOr(String text, TemplateText which, String template) {
+        if (isSet(text) || !templateTexts.contains(which) || !isSet(template))
+            return text;
+        try {
+            String filled = fill(template).trim();
+            return filled.isEmpty() ? null : filled;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The note (BT-22) as it is written and printed: the {@link #note} or the text of the template of the seller.
+     */
+    public String noteText() {
+        return textOr(note, TemplateText.NOTE, seller.noteTemplate);
+    }
+
+    /**
+     * The payment terms (BT-20) as they are written and printed: the {@link #paymentTerms} or the text of the template
+     * of the seller.
+     */
+    public String paymentTermsText() {
+        return textOr(paymentTerms, TemplateText.TERMS, seller.termsTemplate);
+    }
+
+    /**
+     * The remittance information (BT-83) as it is written: the {@link #paymentReference} or the text of the template
+     * of the seller. Banks know neither line breaks nor the dash of a period.
+     */
+    private String referenceText() {
+        if (isSet(paymentReference))
+            return paymentReference;
+        String text = textOr(null, TemplateText.REFERENCE, seller.referenceTemplate);
+        return text == null ? null : text.replaceAll("\\s+", " ").replace('\u2013', '-');
+    }
+
+    /**
+     * Adds a problem if a template is used that has an error.
+     */
+    private void checkTemplate(List<String> problems, String text, TemplateText which, String template,
+                               String caption) {
+        if (isSet(text) || !templateTexts.contains(which) || !isSet(template))
+            return;
+        try {
+            TextTemplate.parse(template, templateFields());
+        } catch (IllegalArgumentException e) {
+            problems.add(I18n.t("check.template", caption, e.getMessage()));
+        }
     }
 
     /**
@@ -722,16 +950,24 @@ public final class InvoiceData {
     }
 
     private void writeNote(Element exchanged) {
-        String noteText = supports(Field.NOTE) ? note : null;
+        String text = supports(Field.NOTE) ? noteText() : null;
         Element n = generalNote(exchanged);
         if (n == null) {
-            if (!isSet(noteText))
+            if (!isSet(text))
                 return;
             n = insert(exchanged, CiiXml.create(document, "IncludedNote"));
         }
-        set(n, noteText, "Content");
+        set(n, text, "Content");
         if (children(n).isEmpty())
             exchanged.removeChild(n);
+    }
+
+    /**
+     * The element of the identifier of the buyer (BT-46): there is only one, with a scheme (e.g. a GLN) it is the
+     * global one.
+     */
+    private static String customerIdElement(Element buyer) {
+        return find(buyer, "ID") == null && find(buyer, "GlobalID") != null ? "GlobalID" : "ID";
     }
 
     /**
@@ -747,6 +983,7 @@ public final class InvoiceData {
         set(tp, address ? p.street : null, "PostalTradeAddress", "LineOne");
         set(tp, address ? p.city : null, "PostalTradeAddress", "CityName");
         set(tp, details ? upper(p.country) : null, "PostalTradeAddress", "CountryID");
+        set(tp, address ? p.state : null, "PostalTradeAddress", "CountrySubDivisionName");
         writeTaxRegistration(tp, "VA", details ? p.vatId : null);
         writeTaxRegistration(tp, "FC", details ? p.taxId : null);
 
@@ -757,6 +994,8 @@ public final class InvoiceData {
             if (id != null)
                 id.setAttribute("schemeID", "EM");
         }
+        if (!isSeller)
+            set(tp, details ? p.customerId : null, customerIdElement(tp));
         if (isSeller) {
             set(tp, contact ? p.contactName : null, "DefinedTradeContact", "PersonName");
             set(tp, contact ? p.phone : null, "DefinedTradeContact", "TelephoneUniversalCommunication", "CompleteNumber");
@@ -797,6 +1036,54 @@ public final class InvoiceData {
             return null;
         String c = iban.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
         return c.isEmpty() ? null : c;
+    }
+
+    /**
+     * What the buyer should put in the payment: {@link #paymentReference}, the text of the template of the seller if it
+     * is not set, or the invoice number if there is none, either (or the profile doesn't have it). The number alone is
+     * not written to the XML as BT-83.
+     */
+    public String remittance() {
+        String text = supports(Field.PAYMENT) ? referenceText() : null;
+        return isSet(text) ? text.trim() : trim(number);
+    }
+
+    private Element settlement() {
+        return find(document.getDocumentElement(), "SupplyChainTradeTransaction", "ApplicableHeaderTradeSettlement");
+    }
+
+    /**
+     * How the invoice is paid (BT-81, UNTDID 4461), as it is in the XML: e.g. "58" for a SEPA credit transfer.
+     *
+     * @return The code, null if the XML has none.
+     */
+    public String paymentMeansCode() {
+        Element settlement = settlement();
+        return settlement == null ? null : text(paymentMeans(settlement), "TypeCode");
+    }
+
+    /**
+     * The IBANs of all accounts of the seller, as they are in the XML but without blanks.
+     */
+    public List<String> xmlIbans() {
+        List<String> ibans = new ArrayList<>();
+        Element settlement = settlement();
+        if (settlement != null)
+            for (Element means : children(settlement, "SpecifiedTradeSettlementPaymentMeans")) {
+                String iban = compactIban(text(means, "PayeePartyCreditorFinancialAccount", "IBANID"));
+                if (iban != null && !ibans.contains(iban))
+                    ibans.add(iban);
+            }
+        return ibans;
+    }
+
+    /**
+     * The amount due (BT-115) as it is in the XML; {@link #totals()} calculates it.
+     *
+     * @return Null if the XML has none.
+     */
+    public BigDecimal xmlDue() {
+        return decimal(text(settlement(), "SpecifiedTradeSettlementHeaderMonetarySummation", "DuePayableAmount"));
     }
 
     /**
@@ -1014,7 +1301,9 @@ public final class InvoiceData {
         Element agreement = find(tx, "ApplicableHeaderTradeAgreement");
         buyerReference = text(agreement, "BuyerReference");
         readParty(find(agreement, "SellerTradeParty"), seller);
-        readParty(find(agreement, "BuyerTradeParty"), buyer);
+        Element buyerParty = find(agreement, "BuyerTradeParty");
+        readParty(buyerParty, buyer);
+        buyer.customerId = buyerParty == null ? null : text(buyerParty, customerIdElement(buyerParty));
 
         deliveryDate = readDate("Delivery date", tx, "ApplicableHeaderTradeDelivery", "ActualDeliverySupplyChainEvent",
                 "OccurrenceDateTime");
@@ -1022,13 +1311,15 @@ public final class InvoiceData {
         Element settlement = find(tx, "ApplicableHeaderTradeSettlement");
         periodStart = readDate("Period start", settlement, "BillingSpecifiedPeriod", "StartDateTime");
         periodEnd = readDate("Period end", settlement, "BillingSpecifiedPeriod", "EndDateTime");
+        paymentReference = text(settlement, "PaymentReference");
         currency = text(settlement, "InvoiceCurrencyCode");
         Element means = paymentMeans(settlement);
         seller.iban = text(means, "PayeePartyCreditorFinancialAccount", "IBANID");
         seller.accountHolder = text(means, "PayeePartyCreditorFinancialAccount", "AccountName");
         seller.bic = text(means, "PayeeSpecifiedCreditorFinancialInstitution", "BICID");
         paymentTerms = text(settlement, "SpecifiedTradePaymentTerms", "Description");
-        dueDate = readDate("Due date", settlement, "SpecifiedTradePaymentTerms", "DueDateDateTime");
+        dueDate = readDate(DUE_DATE, settlement, "SpecifiedTradePaymentTerms", "DueDateDateTime");
+        precedingInvoice = text(settlement, "InvoiceReferencedDocument", "IssuerAssignedID");
         vatExemptionReason = null;
         for (Element t : children(settlement, "ApplicableTradeTax"))
             if (vatExemptionReason == null)
@@ -1127,6 +1418,7 @@ public final class InvoiceData {
         p.zip = text(tp, "PostalTradeAddress", "PostcodeCode");
         p.city = text(tp, "PostalTradeAddress", "CityName");
         p.country = text(tp, "PostalTradeAddress", "CountryID");
+        p.state = text(tp, "PostalTradeAddress", "CountrySubDivisionName");
         p.vatId = text(taxRegistration(tp, "VA"), "ID");
         p.taxId = text(taxRegistration(tp, "FC"), "ID");
         Element uri = find(tp, "URIUniversalCommunication", "URIID");

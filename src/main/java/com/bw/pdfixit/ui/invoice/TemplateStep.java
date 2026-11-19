@@ -1,54 +1,55 @@
 package com.bw.pdfixit.ui.invoice;
 
+import com.bw.pdfixit.invoice.InvoiceDocument;
+import com.bw.pdfixit.DocumentTypes;
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.Log;
 import com.bw.pdfixit.Preferences;
-import com.bw.pdfixit.template.LayoutFiles;
-import com.bw.pdfixit.template.Problem;
-import com.bw.pdfixit.template.TemplateCheck;
-import com.bw.pdfixit.ui.UI;
+import com.bw.pdfixit.template.BlankTemplate;
+import com.bw.pdfixit.template.TemplateFile;
 import com.bw.pdfixit.ui.template.LayoutEditorDialog;
+import com.bw.pdfixit.ui.template.TemplateFiles;
+import com.bw.pdfixit.template.PageFit;
+import com.bw.pdfixit.template.Problem;
+import com.bw.pdfixit.ui.UI;
 import com.bw.pdfixit.ui.wizard.WizardStep;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
-import javax.swing.DefaultListCellRenderer;
 import javax.swing.Icon;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
-import javax.swing.JFileChooser;
 import javax.swing.JLabel;
-import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.SwingWorker;
-import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.UIManager;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.io.File;
-import java.nio.file.Files;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Step 6: the template (a letterhead PDF) for a new visible invoice, chosen from the last ones or with the file
- * browser, a preview of its pages with the regions of the layout, what the check of the template found, and the button
- * to edit the layout. It is left out if the invoice is attached to an existing PDF.<br>
+ * Step 6: the template chosen in step 1 ({@link GoalStep}), a preview of its pages with the regions of the layout, what
+ * the check of the template found, and the buttons to take another template and to edit the layout. The step is left
+ * out if the invoice is attached to an existing PDF.<br>
  * The template is loaded in the background (check and preview); {@link #problems()} only reads the result.
  */
-final class TemplateStep implements WizardStep {
+public final class TemplateStep implements WizardStep {
 
     private final InvoiceWizardSession session;
     private final JPanel component = new JPanel(new BorderLayout(0, 8));
-    private final JComboBox<String> recent = new JComboBox<>();
+    private final JLabel label = new JLabel();
+    private final JButton other = new JButton(I18n.t("wizard.template.other"));
     private final JButton edit = new JButton(I18n.t("wizard.template.edit"));
     private final PagesView pages = new PagesView();
     private final JPanel findings = new JPanel();
-    private boolean filling;
 
     /**
      * The state of the loaded template, null/empty while it is loading.
@@ -63,32 +64,14 @@ final class TemplateStep implements WizardStep {
 
     TemplateStep(InvoiceWizardSession session) {
         this.session = session;
-        recent.setRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean isSelected,
-                                                          boolean cellHasFocus) {
-                String text = " ";
-                if (value != null) {
-                    Path file = Path.of((String) value);
-                    text = file.getFileName() + (file.getParent() == null ? "" : "   (" + file.getParent() + ")");
-                }
-                return super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
-            }
-        });
-        recent.addActionListener(e -> {
-            if (!filling && recent.getSelectedItem() != null)
-                choose(Path.of((String) recent.getSelectedItem()));
-        });
-        JButton browse = new JButton(I18n.t("wizard.goal.browse"));
-        browse.addActionListener(e -> browse());
+        other.addActionListener(e -> other());
         edit.setEnabled(false);
         edit.addActionListener(e -> editLayout());
 
         JPanel top = new JPanel(new BorderLayout(8, 0));
-        top.add(new JLabel(I18n.t("wizard.template.label")), BorderLayout.WEST);
-        top.add(recent, BorderLayout.CENTER);
+        top.add(label, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
-        buttons.add(browse);
+        buttons.add(other);
         buttons.add(edit);
         top.add(buttons, BorderLayout.EAST);
 
@@ -96,7 +79,8 @@ final class TemplateStep implements WizardStep {
         JScrollPane pageScroll = new JScrollPane(pages);
         pageScroll.setPreferredSize(new Dimension(620, 520));
         pageScroll.getVerticalScrollBar().setUnitIncrement(16);
-        JScrollPane findingScroll = new JScrollPane(findings, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+        JScrollPane findingScroll = new JScrollPane(new ReviewStep.ScrollableColumn(findings),
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         findingScroll.setPreferredSize(new Dimension(340, 520));
         findingScroll.setBorder(BorderFactory.createTitledBorder(I18n.t("wizard.template.findings")));
@@ -119,7 +103,7 @@ final class TemplateStep implements WizardStep {
 
     @Override
     public boolean skipped() {
-        return session.mode == InvoiceWizardSession.Mode.ADD;
+        return session.pages == InvoiceWizardSession.Pages.EXISTING;
     }
 
     @Override
@@ -137,78 +121,82 @@ final class TemplateStep implements WizardStep {
         return errors;
     }
 
+    /**
+     * The file or its layout may have changed since the last time: it is loaded again.
+     */
     @Override
     public void onEnter() {
-        fillRecent();
-        if (session.template == null) {
-            // The template used last, if it is still there.
-            if (recent.getItemCount() > 0)
-                choose(Path.of(recent.getItemAt(0)));
-        } else {
-            // The file or its layout may have changed since.
+        showName();
+        if (session.template == null)
+            clear();
+        else
             load();
-        }
+    }
+
+    private void showName() {
+        Path file = session.template;
+        if (session.pages == InvoiceWizardSession.Pages.BLANK)
+            label.setText(I18n.t("wizard.template.blank"));
+        else
+            label.setText(I18n.t("wizard.template.label") + ": " + (file == null ? "" : file.getFileName()));
+        label.setToolTipText(file == null || BlankTemplate.isBlank(DocumentTypes.INVOICE, file) ? null : file.toString());
     }
 
     /**
-     * Fills the list with the last templates; one that is gone is dropped.
+     * No template: the user has to go back to step 1, or take one here.
      */
-    private void fillRecent() {
-        filling = true;
-        try {
-            recent.removeAllItems();
-            for (String path : Preferences.getInstance().getRecentTemplates()) {
-                if (Files.isRegularFile(Path.of(path)))
-                    recent.addItem(path);
-                else
-                    Preferences.getInstance().removeRecentTemplate(path);
-            }
-            if (session.template != null) {
-                String current = session.template.toAbsolutePath().toString();
-                if (((javax.swing.DefaultComboBoxModel<String>) recent.getModel()).getIndexOf(current) < 0)
-                    recent.insertItemAt(current, 0);
-                recent.setSelectedItem(current);
-            }
-        } finally {
-            filling = false;
-        }
+    private void clear() {
+        session.opened = null;
+        // Drops the result of a load that is still running.
+        ++loadCount;
+        loading = false;
+        loadError = null;
+        problems = List.of();
+        edit.setEnabled(false);
+        pages.setMessage(I18n.t("wizard.template.none"));
+        findings.removeAll();
+        findings.revalidate();
+        findings.repaint();
     }
 
-    private void browse() {
-        JFileChooser chooser = new JFileChooser();
-        String dir = Preferences.getInstance().getString(Preferences.USER_PREF_LAST_TEMPLATE_DIR, null);
-        if (dir != null)
-            chooser.setCurrentDirectory(new File(dir));
-        chooser.setFileFilter(new FileNameExtensionFilter("PDF", "pdf"));
-        chooser.setDialogTitle(I18n.t("layoutEditor.chooseTemplate"));
-        if (chooser.showOpenDialog(component) != JFileChooser.APPROVE_OPTION)
+    /**
+     * Takes another template file, also instead of the empty page. If the PDF is no template, the invoice is attached
+     * to it: this step is left out then, the review follows.
+     */
+    private void other() {
+        Path file = TemplateFiles.choose(component);
+        if (file == null)
             return;
-        File file = chooser.getSelectedFile();
-        if (file.getParentFile() != null)
-            Preferences.getInstance().set(Preferences.USER_PREF_LAST_TEMPLATE_DIR, file.getParentFile().getAbsolutePath());
-        choose(file.toPath());
+        if (session.checkTemplate(component, file))
+            choose(file);
+        else
+            session.dialog().goTo(InvoiceWizardSession.REVIEW);
     }
 
-    /**
-     * Takes another template.
-     */
     private void choose(Path file) {
+        session.pages = InvoiceWizardSession.Pages.TEMPLATE;
+        Preferences.getInstance().set(Preferences.USER_PREF_WIZARD_PAGES, session.pages.name());
         session.template = file.toAbsolutePath();
-        session.found = null;
-        Preferences.getInstance().addRecentTemplate(session.template.toString());
-        fillRecent();
+        session.opened = null;
+        Preferences.getInstance().addRecentTemplate(DocumentTypes.INVOICE, session.template.toString());
+        showName();
         load();
     }
 
     private void editLayout() {
         if (session.template == null)
             return;
-        LayoutEditorDialog.edit(session.dialog(), session.template);
-        load();
+        // Saved under another name: the invoice uses that template.
+        Path saved = session.editLayout();
+        if (saved != null && !saved.toAbsolutePath().equals(session.template))
+            choose(saved);
+        else
+            load();
     }
 
     /**
-     * Reads the layout, checks the template and renders its pages, in the background.
+     * Reads the template file, checks it and renders its pages, in the background. A password is asked for, and of a
+     * PDF that is no template a new template can be made.
      */
     private void load() {
         final Path file = session.template;
@@ -220,16 +208,21 @@ final class TemplateStep implements WizardStep {
         new SwingWorker<Loaded, Void>() {
             @Override
             protected Loaded doInBackground() throws Exception {
-                LayoutFiles.Found found = LayoutFiles.find(file);
-                List<Problem> checked = TemplateCheck.check(file, found);
+                if (BlankTemplate.isBlank(DocumentTypes.INVOICE, file))
+                    BlankTemplate.create(DocumentTypes.INVOICE);
+                TemplateFile.Template opened = TemplateFile.read(file, TemplateFiles.password(file));
+                List<Problem> checked = new ArrayList<>(
+                        DocumentTypes.of(opened.layout()).check(opened.letterhead(), opened.layout()));
+                if (!opened.layout().document.equals(InvoiceDocument.ID))
+                    checked.add(0, new Problem(Problem.Severity.ERROR, I18n.t("template.check.letterTemplate"), null));
                 PagesView.Rendered rendered = null;
                 try {
-                    rendered = PagesView.render(Files.readAllBytes(file));
+                    rendered = PagesView.render(PageFit.apply(opened.letterhead(), opened.layout(), false));
                 } catch (Exception e) {
-                    // Encrypted or damaged: the check says why.
+                    // Damaged: the check says why.
                     Log.info("Template preview: %s", e.getMessage());
                 }
-                return new Loaded(found, checked, rendered);
+                return new Loaded(opened, checked, rendered);
             }
 
             @Override
@@ -239,15 +232,21 @@ final class TemplateStep implements WizardStep {
                 loading = false;
                 try {
                     Loaded loaded = get();
-                    session.found = loaded.found();
+                    session.opened = loaded.opened();
                     problems = loaded.problems();
                     if (loaded.rendered() != null)
-                        pages.setPages(loaded.rendered(), loaded.found().layout());
+                        pages.setPages(loaded.rendered(), loaded.opened().layout());
                     else
                         pages.setMessage(I18n.t("wizard.template.noPreview"));
                 } catch (Exception e) {
-                    Log.exception(e);
                     Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    if (cause instanceof org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException
+                            || cause instanceof TemplateFile.NotATemplateException) {
+                        // Asked after this load is finished: the answer may load again.
+                        javax.swing.SwingUtilities.invokeLater(() -> unreadable(file, cause));
+                    } else {
+                        Log.exception(e);
+                    }
                     loadError = I18n.t("wizard.template.loadFailed", cause.getMessage());
                     problems = List.of();
                     pages.setMessage(I18n.t("wizard.template.noPreview"));
@@ -258,7 +257,31 @@ final class TemplateStep implements WizardStep {
         }.execute();
     }
 
-    private record Loaded(LayoutFiles.Found found, List<Problem> problems, PagesView.Rendered rendered) {
+    private record Loaded(TemplateFile.Template opened, List<Problem> problems, PagesView.Rendered rendered) {
+    }
+
+    /**
+     * The template needs a password, or the PDF is no template: asks the user, and loads again if that helps.
+     */
+    private void unreadable(Path file, Throwable cause) {
+        if (!file.equals(session.template))
+            return;
+        try {
+            if (cause instanceof TemplateFile.NotATemplateException) {
+                if (JOptionPane.showConfirmDialog(component, I18n.t("template.notTemplate.create",
+                        file.getFileName()), I18n.t("wizard.invoice.title"), JOptionPane.YES_NO_OPTION,
+                        JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION)
+                    return;
+                Path created = LayoutEditorDialog.create(javax.swing.SwingUtilities.getWindowAncestor(component),
+                        file, DocumentTypes.INVOICE);
+                if (created != null)
+                    choose(created);
+            } else if (TemplateFiles.open(component, file) != null) {
+                load();
+            }
+        } catch (IOException e) {
+            Log.exception(e);
+        }
     }
 
     private void showFindings() {
@@ -273,7 +296,7 @@ final class TemplateStep implements WizardStep {
         findings.repaint();
     }
 
-    static Icon icon(Problem.Severity severity) {
+    public static Icon icon(Problem.Severity severity) {
         return switch (severity) {
             case ERROR -> UI.getIcon("svg/status-error");
             case WARNING -> InvoiceEditor.smallWarning();
@@ -281,16 +304,23 @@ final class TemplateStep implements WizardStep {
         };
     }
 
-    static JComponent row(Icon icon, String text) {
-        JLabel label = new JLabel("<html><body style='width: 230px'>" + escape(text) + "</body></html>", icon,
-                JLabel.LEADING);
-        label.setVerticalTextPosition(JLabel.TOP);
-        label.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
-        label.setAlignmentX(Component.LEFT_ALIGNMENT);
-        return label;
-    }
-
-    static String escape(String s) {
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>");
+    public static JComponent row(Icon icon, String text) {
+        JPanel row = new JPanel(new BorderLayout(6, 0));
+        row.setBorder(BorderFactory.createEmptyBorder(3, 4, 3, 4));
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JLabel symbol = new JLabel(icon);
+        symbol.setVerticalAlignment(JLabel.TOP);
+        row.add(symbol, BorderLayout.WEST);
+        // The whole text, wrapped at the width of the column; it can be selected and copied.
+        JTextArea area = new JTextArea(text);
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setOpaque(false);
+        area.setBorder(null);
+        area.setFont(UIManager.getFont("Label.font"));
+        area.setForeground(UIManager.getColor("Label.foreground"));
+        row.add(area, BorderLayout.CENTER);
+        return row;
     }
 }

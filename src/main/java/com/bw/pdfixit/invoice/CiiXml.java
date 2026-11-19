@@ -103,6 +103,8 @@ final class CiiXml {
             Map.entry("PayeePartyCreditorFinancialAccount", List.of("IBANID", "AccountName", "ProprietaryID")),
             Map.entry("BillingSpecifiedPeriod", List.of("Description", "StartDateTime", "EndDateTime",
                     "CompleteDateTime")),
+            Map.entry("InvoiceReferencedDocument", List.of("IssuerAssignedID", "URIID", "LineID", "TypeCode", "Name",
+                    "AttachmentBinaryObject", "ReferenceTypeCode", "FormattedIssueDateTime")),
             Map.entry("SpecifiedTradePaymentTerms", List.of("Description", "DueDateDateTime", "DirectDebitMandateID",
                     "PartialPaymentAmount", "ApplicableTradePaymentPenaltyTerms", "ApplicableTradePaymentDiscountTerms",
                     "PayeeTradeParty")),
@@ -157,7 +159,7 @@ final class CiiXml {
     /**
      * Parses any XML. White space between elements is removed.
      */
-    private static Document parseXml(byte[] xml) throws IOException {
+    static Document parseXml(byte[] xml) throws IOException {
         Document doc;
         try {
             DocumentBuilder builder = newBuilder();

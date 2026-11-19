@@ -14,6 +14,6 @@ public enum Role {
      * The name of the role in the language of the user.
      */
     public String title() {
-        return I18n.t("role." + name().toLowerCase(java.util.Locale.ROOT));
+        return I18n.t("ui.invoice.role." + name().toLowerCase(java.util.Locale.ROOT));
     }
 }

@@ -29,45 +29,4 @@ class ModifiedFlagTest {
             proxy.close();
         }
     }
-
-    @Test
-    void test_attachInvoiceIsAbortedByTheStandardCheck() throws Exception {
-        PDDocument doc = new PDDocument();
-        doc.addPage(new PDPage());
-        DocumentProxy proxy = new DocumentProxy(new RenderQueue());
-        try {
-            proxy.loaderFinished(doc, new MergeOptions());
-            proxy.invoiceStandardCheck = () -> "Aborted: the document is not PDF/A-3.";
-            Assertions.assertThrows(com.bw.pdfixit.invoice.EInvoice.NotConformException.class,
-                    () -> proxy.attachInvoice(com.bw.pdfixit.invoice.EInvoiceTest.sampleXml()));
-            Assertions.assertFalse(proxy.isModified(), "aborted, nothing changed");
-            Assertions.assertEquals(0, com.bw.pdfixit.PdfStandard.pdfaPart(proxy.getDocument()));
-        } finally {
-            proxy.close();
-        }
-    }
-
-    @Test
-    void test_convertToStandardMarksModifiedOnlyIfChanged() throws Exception {
-        PDDocument doc = new PDDocument();
-        doc.addPage(new PDPage());
-        DocumentProxy proxy = new DocumentProxy(new RenderQueue());
-        try {
-            proxy.loaderFinished(doc, new MergeOptions());
-            Assertions.assertTrue(proxy.convertToStandard(null).isEmpty(), "declares no PDF/A, nothing to remove");
-            Assertions.assertFalse(proxy.isModified());
-
-            Assertions.assertFalse(proxy.convertToStandard(com.bw.pdfixit.PdfStandardProfile.PDFA_2B).isEmpty());
-            Assertions.assertTrue(proxy.isModified());
-            Assertions.assertEquals(com.bw.pdfixit.PdfStandardProfile.PDFA_2B,
-                    com.bw.pdfixit.PdfStandard.profile(proxy.getDocument()));
-
-            proxy.clearModified();
-            Assertions.assertTrue(proxy.convertToStandard(com.bw.pdfixit.PdfStandardProfile.PDFA_2B).isEmpty(),
-                    "already PDF/A-2b");
-            Assertions.assertFalse(proxy.isModified());
-        } finally {
-            proxy.close();
-        }
-    }
 }

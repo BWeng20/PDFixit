@@ -2,22 +2,26 @@ package com.bw.pdfixit.ui.invoice;
 
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.Log;
+import com.bw.pdfixit.Preferences;
 import com.bw.pdfixit.invoice.InvoiceData;
 import com.bw.pdfixit.invoice.Role;
-import com.bw.pdfixit.template.LayoutFiles;
-import com.bw.pdfixit.ui.UI;
+import com.bw.pdfixit.template.TemplateFile;
+import com.bw.pdfixit.ui.template.LayoutEditorDialog;
 import com.bw.pdfixit.ui.wizard.WizardDialog;
+import com.bw.pdfixit.ui.wizard.WizardHost;
 import com.bw.pdfixit.ui.wizard.WizardStep;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import javax.swing.Timer;
 import javax.swing.UIManager;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Window;
@@ -36,21 +40,21 @@ import java.util.Locale;
 final class InvoiceWizardSession {
 
     /**
-     * What the user wants to do.
+     * Where the pages of the invoice come from.
      */
-    enum Mode {
+    enum Pages {
         /**
-         * A new invoice on a template.
+         * The generated empty page, without letterhead, see {@link com.bw.pdfixit.template.BlankTemplate}.
          */
-        NEW,
+        BLANK,
         /**
-         * The invoice is attached to an existing PDF, whose pages stay as they are.
+         * A template.
          */
-        ADD,
+        TEMPLATE,
         /**
-         * A new invoice on a template, starting with the data of an XML file.
+         * An existing PDF, whose pages stay as they are: the invoice is attached to it.
          */
-        XML
+        EXISTING
     }
 
     static final int GOAL = 0;
@@ -65,7 +69,7 @@ final class InvoiceWizardSession {
      * The keys of the messages of {@link InvoiceData#check()} that belong to a step.
      */
     private static final String[] SELLER_KEYS = {"check.seller.name", "check.seller.city", "check.seller.zip",
-            "check.seller.country", "check.sellerTax", "check.xr.contact"};
+            "check.seller.country", "check.sellerTax", "check.xr.contact", "check.template"};
     private static final String[] BUYER_KEYS = {"check.buyer.name", "check.buyer.city", "check.buyer.zip",
             "check.buyer.country", "check.xr.ref", "check.xr.buyerEmail"};
     private static final String[] ITEMS_KEYS = {"check.number", "check.issueDate.unreadable", "check.issueDate.missing",
@@ -74,20 +78,25 @@ final class InvoiceWizardSession {
             "check.item.price", "check.item.vat", "check.item.vatNegative", "check.item.unit"};
     private static final String[] PAYMENT_KEYS = {"check.dueOrTerms"};
 
-    final UI ui;
-    final InvoiceData data = InvoiceEditor.newInvoice();
-    final InvoiceFields fields = new InvoiceFields(data, this::changed);
-    final ItemsPanel items = new ItemsPanel(fields);
-    Mode mode = Mode.NEW;
+    final WizardHost host;
     /**
-     * The PDF the invoice is attached to, for {@link Mode#ADD}.
+     * The presets of the sellers and of the buyers, those of the host.
+     */
+    final Path sellersFile;
+    final Path buyersFile;
+    final InvoiceData data;
+    final InvoiceFields fields;
+    final ItemsPanel items;
+    Pages pages = Pages.TEMPLATE;
+    /**
+     * The PDF the invoice is attached to, for {@link Pages#EXISTING}.
      */
     Path existingPdf;
     /**
-     * The template and the layout found for it, null before a template was chosen.
+     * The template file and what it contains, null before a template was chosen and read.
      */
     Path template;
-    LayoutFiles.Found found;
+    TemplateFile.Template opened;
 
     private final List<WizardStep> steps = new ArrayList<>();
     private WizardDialog dialog;
@@ -104,13 +113,37 @@ final class InvoiceWizardSession {
     private final List<List<String>> stepProblems = new ArrayList<>();
     private List<String> otherProblems = List.of();
 
-    InvoiceWizardSession(UI ui) {
-        this.ui = ui;
+    InvoiceWizardSession(WizardHost host) {
+        this(host, null, null);
+    }
+
+    /**
+     * @param start     The data to start with, e.g. a cancellation invoice made from the invoice it cancels, see
+     *                  {@link InvoiceData#fromXml}. Null for a new invoice, see {@link WizardHost#prepareInvoice}.
+     * @param startName What the data is, shown in the first step as the name of the XML.
+     */
+    InvoiceWizardSession(WizardHost host, InvoiceData start, String startName) {
+        this.host = host;
+        sellersFile = host.partiesFile(Role.SELLER);
+        buyersFile = host.partiesFile(Role.BUYER);
+        if (start != null)
+            data = start;
+        else {
+            data = InvoiceEditor.newInvoice(sellersFile);
+            host.prepareInvoice(data);
+        }
+        fields = new InvoiceFields(data, sellersFile, buyersFile, this::changed);
+        items = new ItemsPanel(fields);
         updateTimer.setRepeats(false);
         for (int i = 0; i <= REVIEW; ++i)
             stepProblems.add(List.of());
 
         GoalStep goal = new GoalStep(this);
+        if (start != null) {
+            goal.dataLoaded(startName);
+            fields.selectMatchingPresets();
+            fields.useMatchingBuyer();
+        }
         steps.add(goal);
         steps.add(new DataStep(I18n.t("ui.invoice.role.seller"), SELLER, sellerPanel()));
         steps.add(new DataStep(I18n.t("ui.invoice.role.buyer"), BUYER, buyerPanel()));
@@ -134,7 +167,8 @@ final class InvoiceWizardSession {
             @Override
             protected boolean finish() {
                 boolean done = review.finish();
-                if (done)
+                // The seller of the next invoice is remembered for the global presets only, a business does it itself.
+                if (done && sellersFile.equals(InvoiceData.partiesFile()))
                     InvoiceEditor.rememberPreset(fields);
                 return done;
             }
@@ -142,6 +176,35 @@ final class InvoiceWizardSession {
         review.setDialog(dialog);
         dialog.setHelp("help.wizard.invoice.text");
         dialog.run();
+    }
+
+    /**
+     * Opens the layout editor for the template.
+     */
+    /**
+     * Checks that a PDF that was chosen as template is one. If it isn't, the user is told so, and the invoice is
+     * attached to the PDF instead ({@link Pages#EXISTING}): its pages stay as they are.
+     *
+     * @return True if it is a template.
+     */
+    boolean checkTemplate(Component parent, Path file) {
+        if (TemplateFile.isTemplate(file))
+            return true;
+        JOptionPane.showMessageDialog(parent, I18n.t("wizard.goal.notTemplate", file.getFileName()),
+                I18n.t("wizard.invoice.title"), JOptionPane.INFORMATION_MESSAGE);
+        pages = Pages.EXISTING;
+        existingPdf = file.toAbsolutePath();
+        template = null;
+        opened = null;
+        Preferences.getInstance().set(Preferences.USER_PREF_WIZARD_PAGES, pages.name());
+        return false;
+    }
+
+    /**
+     * @return The file the template was saved to, null if it wasn't saved.
+     */
+    Path editLayout() {
+        return LayoutEditorDialog.edit(dialog, template);
     }
 
     WizardDialog dialog() {

@@ -4,6 +4,7 @@ import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.invoice.EInvoice;
 import com.bw.pdfixit.cli.CommandExecuter;
 import com.bw.pdfixit.cli.InvoiceGeneration;
+import com.bw.pdfixit.invoicemanager.InvoiceManagerApp;
 import com.bw.pdfixit.model.MergeOptions;
 import com.bw.pdfixit.ui.UI;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
@@ -113,9 +114,6 @@ public class Main implements Callable<Integer> {
     @Option(names = {"-tp", "--template"}, paramLabel = "<pdf file>", descriptionKey = "cli.template")
     private String template = null;
 
-    @Option(names = {"-ly", "--layout"}, paramLabel = "<json file>", descriptionKey = "cli.layout")
-    private String layout = null;
-
     @Option(names = {"-co", "--continuation"}, paramLabel = "<template|page1|blank|pdf file>", descriptionKey = "cli.continuation")
     private String continuation = null;
 
@@ -137,7 +135,7 @@ public class Main implements Callable<Integer> {
             Log.setDebug(true);
 
         // Only file names: open them in the UI. Any option means CLI (that then needs an output file).
-        // "--debug" works for both.
+        // "--debug" works for both. PdfixitLauncher.uiFiles must follow the same rule.
         this.cli = this.out != null || spec.commandLine().getParseResult().matchedOptions().stream()
                 .anyMatch(o -> !o.longestName().equals("--debug"));
 
@@ -153,7 +151,7 @@ public class Main implements Callable<Integer> {
             return 10;
         }
 
-        for (String f : new String[]{generateInvoice, template, layout}) {
+        for (String f : new String[]{generateInvoice, template}) {
             if (f != null && !Files.exists(Paths.get(f))) {
                 System.err.println(I18n.t("cli.fileMissing", f));
                 return 10;
@@ -206,6 +204,10 @@ public class Main implements Callable<Integer> {
         return helpRequested;
     }
 
+    /**
+     * Starts the command line or the user interface. The launcher of the user interface starts
+     * {@link PdfixitLauncher}, which hands a start over to a PDFixit that runs already; this here never does.
+     */
     public static void main(String[] args) {
         I18n.init();
 
@@ -234,7 +236,7 @@ public class Main implements Callable<Integer> {
      */
     protected int executeCommands() {
 
-        if (generateInvoice != null || template != null || layout != null || continuation != null
+        if (generateInvoice != null || template != null || continuation != null
                 || pdfaLevel != null || language != null)
             return generateInvoice();
 
@@ -417,8 +419,8 @@ public class Main implements Callable<Integer> {
      * Generates an invoice from an XML file on a template, see {@link InvoiceGeneration}.
      */
     private int generateInvoice() {
-        final java.util.Set<String> allowed = java.util.Set.of("--generateInvoice", "--template", "--layout",
-                "--continuation", "--pdfaLevel", "--language", "--out", "--debug");
+        final java.util.Set<String> allowed = java.util.Set.of("--generateInvoice", "--template",
+                "--originalpassword", "--continuation", "--pdfaLevel", "--language", "--out", "--debug");
         boolean others = spec.commandLine().getParseResult().matchedOptions().stream()
                 .anyMatch(o -> !allowed.contains(o.longestName()));
         if (generateInvoice == null) {
@@ -442,8 +444,8 @@ public class Main implements Callable<Integer> {
             return 3;
         }
         try {
-            return InvoiceGeneration.generate(Paths.get(generateInvoice), Paths.get(template),
-                    layout == null ? null : Paths.get(layout), continuation,
+            return InvoiceGeneration.generate(Paths.get(generateInvoice), Paths.get(template), password2Load,
+                    continuation,
                     InvoiceGeneration.parseLevel(pdfaLevel), InvoiceGeneration.parseLanguage(language), outfile);
         } catch (IllegalArgumentException e) {
             System.err.println(e.getMessage());
@@ -474,20 +476,25 @@ public class Main implements Callable<Integer> {
     }
 
     /**
-     * Creates the user interface anew in this process, e.g. after the language was changed: the language is read
-     * again and the document of the closed user interface is carried over.
+     * Creates the windows anew in this process, e.g. after the language was changed: the language is read again,
+     * each PDF window gets the document and the place of the one it replaces, the Invoice Manager its business.
      *
-     * @param carry The document, may be null.
+     * @param carries One for each PDF window.
      */
-    public static void restartUI(UI.Carry carry) {
+    public static void restartUI(List<UI.Carry> carries) {
 
         I18n.init();
         UI.resetLocalizedState();
-        UI.createUI(List.of(), carry);
+        for (UI.Carry carry : carries)
+            UI.createUI(List.of(), carry);
+        InvoiceManagerApp.restart();
         // Run later, force pending disposals of the old UI.
         javax.swing.SwingUtilities.invokeLater(System::gc);
     }
 
+    /**
+     * Starts the user interface.
+     */
     protected void createUI() {
         UI.createUI(files);
     }

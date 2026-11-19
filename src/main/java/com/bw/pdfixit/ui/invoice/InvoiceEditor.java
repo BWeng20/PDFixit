@@ -6,6 +6,7 @@ import com.bw.pdfixit.Preferences;
 import com.bw.pdfixit.invoice.InvoiceData;
 import com.bw.pdfixit.invoice.Party;
 import com.bw.pdfixit.invoice.Role;
+import com.bw.pdfixit.ui.LafStyle;
 import com.bw.pdfixit.ui.UI;
 
 import javax.swing.*;
@@ -17,6 +18,7 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -76,12 +78,13 @@ class InvoiceEditor extends JPanel {
     }
 
     /**
-     * @param data The invoice to edit, see {@link #newInvoice()} for a new one.
+     * @param data        The invoice to edit, see {@link #newInvoice} for a new one.
+     * @param partiesFile The presets of sellers and buyers, e.g. {@link InvoiceData#partiesFile()}.
      */
-    InvoiceEditor(InvoiceData data) {
+    InvoiceEditor(InvoiceData data, Path partiesFile) {
         super(new BorderLayout(0, 10));
         this.data = data;
-        this.fields = new InvoiceFields(data, this::changed);
+        this.fields = new InvoiceFields(data, partiesFile, partiesFile, this::changed);
         JPanel main = this;
 
         JPanel north = new JPanel(new BorderLayout(0, 8));
@@ -134,10 +137,12 @@ class InvoiceEditor extends JPanel {
 
     /**
      * A new invoice, with the seller used last time and one empty item.
+     *
+     * @param sellersFile The presets of the sellers, e.g. {@link InvoiceData#partiesFile()}.
      */
-    static InvoiceData newInvoice() {
+    static InvoiceData newInvoice(Path sellersFile) {
         InvoiceData data = new InvoiceData();
-        applyDefaultPreset(data);
+        applyDefaultPreset(data, sellersFile);
         data.lines.add(ItemsPanel.newLine(data));
         return data;
     }
@@ -220,8 +225,8 @@ class InvoiceEditor extends JPanel {
      * Fills the seller of a new invoice with the preset used last time (or the first one).
      * The buyer is left empty, it usually changes from invoice to invoice.
      */
-    private static void applyDefaultPreset(InvoiceData d) {
-        List<Party> presets = InvoiceData.loadParties(Role.SELLER);
+    private static void applyDefaultPreset(InvoiceData d, Path sellersFile) {
+        List<Party> presets = InvoiceData.loadParties(sellersFile, Role.SELLER);
         if (presets.isEmpty())
             return;
         Party preset = PresetChooser.find(presets, UI.getPref(PREF_LAST_SELLER, null));
@@ -280,9 +285,9 @@ class InvoiceEditor extends JPanel {
         gc.insets = new Insets(1, 0, 1, 14);
         JLabel c = new JLabel(caption);
         if (total)
-            c.setFont(c.getFont().deriveFont(Font.BOLD));
+            LafStyle.font(c, "Label.font", Font.BOLD, 1f);
         else
-            c.setForeground(UIManager.getColor("Label.disabledForeground"));
+            LafStyle.foreground(c, "Label.disabledForeground");
         panel.add(c, gc);
         gc.gridx = 1;
         gc.insets = new Insets(1, 0, 1, 0);
@@ -293,7 +298,7 @@ class InvoiceEditor extends JPanel {
     private static JLabel amountLabel(boolean total) {
         JLabel l = new JLabel(" ", SwingConstants.RIGHT);
         if (total)
-            l.setFont(l.getFont().deriveFont(Font.BOLD, l.getFont().getSize2D() * 1.15f));
+            LafStyle.font(l, "Label.font", Font.BOLD, 1.15f);
         return l;
     }
 
@@ -309,7 +314,7 @@ class InvoiceEditor extends JPanel {
         statusText.setWrapStyleWord(true);
         statusText.setOpaque(false);
         statusText.setBorder(null);
-        statusText.setFont(UIManager.getFont("Label.font"));
+        LafStyle.font(statusText, "Label.font", Font.PLAIN, 1f);
         statusText.setRows(3);
         // A text area with line wrap and without columns is as wide as it is now. Then the editor could never get
         // narrower again, and the divider of the window could not be moved back. The width comes from the layout.

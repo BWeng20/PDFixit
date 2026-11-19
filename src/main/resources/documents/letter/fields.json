@@ -1,0 +1,56 @@
+{
+  "groups": [
+    {
+      "id": "letter",
+      "fields": [
+        {"id": "date", "format": "date"},
+        {"id": "yourReference"},
+        {"id": "ourReference"},
+        {"id": "subject", "kind": "block", "label": false, "inTexts": false},
+        {"id": "salutation", "kind": "block", "label": false, "inTexts": false},
+        {"id": "body", "kind": "block", "placement": "flowing", "label": false, "inTexts": false},
+        {"id": "closing", "kind": "block", "label": false, "inTexts": false, "keepWithPrevious": true},
+        {"id": "signer", "kind": "block", "label": false, "inTexts": false, "keepWithPrevious": true},
+        {"id": "page", "kind": "page", "placement": "fixed", "label": false}
+      ]
+    },
+    {
+      "id": "sender",
+      "prefix": true,
+      "fields": [
+        {"id": "seller.address", "kind": "block", "label": false, "joinable": true, "shortName": true},
+        {"id": "seller.name", "shortName": true},
+        {"id": "seller.street"},
+        {"id": "seller.zip"},
+        {"id": "seller.city"},
+        {"id": "seller.state"},
+        {"id": "seller.country"},
+        {"id": "seller.email"},
+        {"id": "seller.contactName"},
+        {"id": "seller.phone"},
+        {"id": "seller.vatId"},
+        {"id": "seller.taxId"},
+        {"id": "seller.accountHolder", "shortName": true},
+        {"id": "seller.iban", "shortName": true},
+        {"id": "seller.bic", "shortName": true}
+      ]
+    },
+    {
+      "id": "recipient",
+      "prefix": true,
+      "fields": [
+        {"id": "buyer.address", "kind": "block", "label": false, "joinable": true, "shortName": true},
+        {"id": "buyer.name", "shortName": true},
+        {"id": "buyer.street"},
+        {"id": "buyer.zip"},
+        {"id": "buyer.city"},
+        {"id": "buyer.state"},
+        {"id": "buyer.country"},
+        {"id": "buyer.email"},
+        {"id": "buyer.customerId"},
+        {"id": "buyer.vatId"},
+        {"id": "buyer.taxId"}
+      ]
+    }
+  ]
+}

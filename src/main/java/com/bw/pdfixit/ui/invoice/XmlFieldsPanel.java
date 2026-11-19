@@ -3,6 +3,7 @@ package com.bw.pdfixit.ui.invoice;
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.invoice.BusinessTerms;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.ui.LafStyle;
 
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
@@ -78,6 +79,7 @@ class XmlFieldsPanel extends JPanel {
                 return this;
             }
         };
+        LinesCells.plainText(withToolTip);
         table.getColumnModel().getColumn(COL_TERM).setCellRenderer(withToolTip);
         DefaultTableCellRenderer marking = new DefaultTableCellRenderer() {
             @Override
@@ -90,7 +92,7 @@ class XmlFieldsPanel extends JPanel {
             }
         };
         table.getColumnModel().getColumn(COL_ATTRIBUTES).setCellRenderer(marking);
-        table.getColumnModel().getColumn(COL_VALUE).setCellRenderer(marking);
+        LinesCells.install(table, COL_VALUE, marking);
         int em = table.getFontMetrics(table.getFont()).charWidth('m');
         table.getColumnModel().getColumn(COL_TERM).setPreferredWidth(34 * em);
         table.getColumnModel().getColumn(COL_ATTRIBUTES).setPreferredWidth(9 * em);
@@ -108,7 +110,7 @@ class XmlFieldsPanel extends JPanel {
         help.setContentType("text/html");
         help.setEditable(false);
         help.putClientProperty(javax.swing.JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-        help.setFont(UIManager.getFont("Label.font"));
+        LafStyle.font(help, "Label.font", java.awt.Font.PLAIN, 1f);
         JScrollPane helpScroll = new JScrollPane(help);
         helpScroll.setPreferredSize(new Dimension(InvoiceEditor.TABLE_WIDTH_IN_EM * em, table.getRowHeight() * 6));
         javax.swing.JSplitPane split = new javax.swing.JSplitPane(javax.swing.JSplitPane.VERTICAL_SPLIT, scroll, helpScroll);
@@ -141,8 +143,8 @@ class XmlFieldsPanel extends JPanel {
 
         // One line per sentence: a long line would make the whole editor wide.
         JLabel hint = new JLabel("<html>" + TermHelp.escape(I18n.t("xml.hint")).replace(". ", ".<br>") + "</html>");
-        hint.setForeground(UIManager.getColor("Label.disabledForeground"));
-        count.setForeground(UIManager.getColor("Label.disabledForeground"));
+        LafStyle.foreground(hint, "Label.disabledForeground");
+        LafStyle.foreground(count, "Label.disabledForeground");
 
         JPanel top = new JPanel(new BorderLayout(0, 4));
         top.add(filter, BorderLayout.NORTH);

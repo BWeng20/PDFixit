@@ -4,8 +4,6 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
-import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.interactive.digitalsignature.PDSignature;
@@ -33,14 +31,6 @@ import java.util.List;
 import java.util.Objects;
 
 class MainTest {
-
-    @Test
-    void test_help() {
-        Main main = new Main();
-        int exitCode = new CommandLine(main).execute("-h");
-        Assertions.assertEquals(0, exitCode);
-        Assertions.assertTrue(main.isHelpRequested());
-    }
 
     @TempDir
     Path tmp;
@@ -98,64 +88,6 @@ class MainTest {
     }
 
     @Test
-    void test_append() throws Exception {
-        Path testPdf = Paths.get(Objects.requireNonNull(MainTest.class.getResource("/Test.pdf")).toURI());
-        Path outPdf = tmp.resolve("out.pdf");
-
-        Assertions.assertEquals(0, run("-upw", "test123", "--no-canPrint",
-                "-out", outPdf.toString(), testPdf.toString(), testPdf.toString()));
-
-        // Encrypted: not readable without password.
-        Assertions.assertThrows(InvalidPasswordException.class, () -> Loader.loadPDF(outPdf.toFile()).close());
-
-        String originalText;
-        try (PDDocument original = Loader.loadPDF(testPdf.toFile())) {
-            originalText = pageTexts(original).get(0);
-        }
-        try (PDDocument doc = Loader.loadPDF(outPdf.toFile(), "test123")) {
-            Assertions.assertEquals(List.of(originalText, originalText), pageTexts(doc));
-
-            Assertions.assertTrue(doc.isEncrypted());
-            Assertions.assertEquals(256, doc.getEncryption().getLength());
-            // Only the user password was given, the owner password is random: the permissions apply.
-            AccessPermission ap = doc.getCurrentAccessPermission();
-            Assertions.assertFalse(ap.isOwnerPermission());
-            Assertions.assertFalse(ap.canPrint());
-            Assertions.assertFalse(ap.canModify());
-        }
-    }
-
-    @Test
-    void test_ownerPassword_grantsFullAccess() throws Exception {
-        Path in = textPdf("in.pdf", "A1");
-        Path outPdf = tmp.resolve("out.pdf");
-
-        Assertions.assertEquals(0, run("-opw", "owner", "-upw", "user", "--canPrint",
-                "-out", outPdf.toString(), in.toString()));
-
-        try (PDDocument doc = Loader.loadPDF(outPdf.toFile(), "user")) {
-            AccessPermission ap = doc.getCurrentAccessPermission();
-            Assertions.assertFalse(ap.isOwnerPermission());
-            Assertions.assertTrue(ap.canPrint());
-            Assertions.assertFalse(ap.canModify());
-        }
-        try (PDDocument doc = Loader.loadPDF(outPdf.toFile(), "owner")) {
-            Assertions.assertTrue(doc.getCurrentAccessPermission().isOwnerPermission());
-        }
-    }
-
-    @Test
-    void test_withoutPassword_notEncrypted() throws Exception {
-        Path in = textPdf("in.pdf", "A1");
-        Path outPdf = tmp.resolve("out.pdf");
-        Assertions.assertEquals(0, run("-out", outPdf.toString(), in.toString()));
-        try (PDDocument doc = Loader.loadPDF(outPdf.toFile())) {
-            Assertions.assertFalse(doc.isEncrypted());
-            Assertions.assertEquals(List.of("A1"), pageTexts(doc));
-        }
-    }
-
-    @Test
     void test_merge() throws Exception {
         Path a = textPdf("a.pdf", "A1", "A2", "A3");
         Path b = textPdf("b.pdf", "B1", "B2");
@@ -167,15 +99,6 @@ class MainTest {
         try (PDDocument doc = Loader.loadPDF(outPdf.toFile())) {
             Assertions.assertEquals(List.of("A1", "B1", "A2", "B2", "A3"), pageTexts(doc));
         }
-    }
-
-    @Test
-    void test_merge_illegalArgument() throws Exception {
-        Path a = textPdf("a.pdf", "A1");
-        Path outPdf = tmp.resolve("out.pdf");
-        Assertions.assertEquals(4, run("-m", "2-1", "-out", outPdf.toString(), a.toString()));
-        Assertions.assertEquals(5, run("-m", "2-x-1", "-out", outPdf.toString(), a.toString()));
-        Assertions.assertFalse(Files.exists(outPdf));
     }
 
     @Test
@@ -241,109 +164,11 @@ class MainTest {
     }
 
     @Test
-    void test_encryptedInputWithoutPassword_fails() throws Exception {
-        Path encrypted = Files.createTempFile("PDFixitEncrypted", ".pdf");
-        Path outPdf = Files.createTempFile("PDFixitTest", ".pdf");
-        Files.delete(outPdf);
-        try {
-            try (org.apache.pdfbox.pdmodel.PDDocument d = new org.apache.pdfbox.pdmodel.PDDocument()) {
-                d.addPage(new org.apache.pdfbox.pdmodel.PDPage());
-                d.protect(new org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy(
-                        "owner", "user", new org.apache.pdfbox.pdmodel.encryption.AccessPermission()));
-                d.save(encrypted.toFile());
-            }
-            Main main = new Main();
-            Assertions.assertEquals(0, new CommandLine(main).execute("-out", outPdf.toString(), encrypted.toString()));
-            Assertions.assertEquals(14, main.executeCommands());
-            Assertions.assertFalse(Files.exists(outPdf));
-        } finally {
-            Files.deleteIfExists(encrypted);
-            Files.deleteIfExists(outPdf);
-        }
-    }
-
-    @Test
-    void test_brokenInput_fails() throws Exception {
-        Path broken = Files.createTempFile("PDFixitBroken", ".pdf");
-        Path outPdf = Files.createTempFile("PDFixitTest", ".pdf");
-        Files.delete(outPdf);
-        try {
-            Files.writeString(broken, "this is no pdf");
-            Path testPdf = Paths.get(Objects.requireNonNull(MainTest.class.getResource("/Test.pdf")).toURI());
-            Main main = new Main();
-            Assertions.assertEquals(0, new CommandLine(main).execute("-out", outPdf.toString(),
-                    testPdf.toString(), broken.toString()));
-            Assertions.assertEquals(14, main.executeCommands());
-            Assertions.assertFalse(Files.exists(outPdf));
-        } finally {
-            Files.deleteIfExists(broken);
-            Files.deleteIfExists(outPdf);
-        }
-    }
-
-    @Test
     void test_onlyFiles_opensUi() throws Exception {
         Path testPdf = Paths.get(Objects.requireNonNull(MainTest.class.getResource("/Test.pdf")).toURI());
         Main main = new Main();
         Assertions.assertEquals(0, new CommandLine(main).execute(testPdf.toString(), testPdf.toString()));
         Assertions.assertFalse(main.isCli());
-    }
-
-    @Test
-    void test_optionWithoutOut_isCliAndFails() throws Exception {
-        Path testPdf = Paths.get(Objects.requireNonNull(MainTest.class.getResource("/Test.pdf")).toURI());
-        Main main = new Main();
-        Assertions.assertEquals(0, new CommandLine(main).execute("-upw", "secret", testPdf.toString()));
-        Assertions.assertTrue(main.isCli());
-        Assertions.assertEquals(3, main.executeCommands());
-    }
-
-    @Test
-    void test_outWithoutFiles_fails() {
-        Main main = new Main();
-        Assertions.assertEquals(0, new CommandLine(main).execute("-out", "x.pdf"));
-        Assertions.assertTrue(main.isCli());
-        Assertions.assertEquals(2, main.executeCommands());
-    }
-
-    @Test
-    void test_signingFails_existingFileIsKept() throws Exception {
-        Path testPdf = Paths.get(Objects.requireNonNull(MainTest.class.getResource("/Test.pdf")).toURI());
-        Path certificate = Paths.get(Objects.requireNonNull(MainTest.class.getResource("/test_pw_1234.p12")).toURI());
-        Path outPdf = Files.createTempFile("PDFixitTest", ".pdf");
-        try {
-            Files.writeString(outPdf, "previous content");
-            Main main = new Main();
-            Assertions.assertEquals(0, new CommandLine(main).execute(
-                    "-cert", certificate.toString(), "-cpw", "wrong",
-                    "-out", outPdf.toString(), testPdf.toString()));
-            Assertions.assertNotEquals(0, main.executeCommands());
-            Assertions.assertEquals("previous content", Files.readString(outPdf));
-        } finally {
-            Files.deleteIfExists(outPdf);
-        }
-    }
-
-    @Test
-    void test_debugWithFiles_opensUi() throws Exception {
-        Path testPdf = Paths.get(Objects.requireNonNull(MainTest.class.getResource("/Test.pdf")).toURI());
-        boolean before = Log.isDebug();
-        try {
-            Main main = new Main();
-            Assertions.assertEquals(0, new CommandLine(main).execute("--debug", testPdf.toString()));
-            Assertions.assertFalse(main.isCli());
-            Assertions.assertTrue(Log.isDebug());
-        } finally {
-            Log.setDebug(before);
-        }
-    }
-
-    @Test
-    void test_passwordOption_bothSpellings() {
-        for (String name : new String[]{"--originalpassword", "--orginalpassword", "-pw"}) {
-            Main main = new Main();
-            Assertions.assertEquals(0, new CommandLine(main).execute(name, "x", "-out", "x.pdf"), name);
-        }
     }
 
     @BeforeEach

@@ -1,13 +1,26 @@
 package com.bw.pdfixit.ui.invoice;
 
+import com.bw.pdfixit.DocumentTypes;
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.invoice.InvoiceData;
 import com.bw.pdfixit.invoice.Party;
+import com.bw.pdfixit.invoice.SampleInvoice;
+import com.bw.pdfixit.template.TextTemplate;
+import com.bw.pdfixit.ui.LafStyle;
+import com.bw.pdfixit.ui.template.FieldMenu;
 
+import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JTextField;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.JTextComponent;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
@@ -18,13 +31,16 @@ import java.util.function.Predicate;
  * Edits the data of a seller or buyer. Changes are written directly into the party.<br>
  * Used by the invoice editor and the party settings.
  */
-class PartyPanel extends FormPanel {
+public class PartyPanel extends FormPanel {
 
     /**
-     * @param group Field group the profile of the invoice must support, null if every profile has the field.
+     * @param field     The component with the text.
+     * @param component The component in the form: the field, or a {@link LinesField} around it.
+     * @param group    Field group the profile of the invoice must support, null if every profile has the field.
+     * @param template True if the value is a {@link TextTemplate}.
      */
-    private record Binding(JTextField field, InvoiceData.Field group, String toolTip,
-                           Function<Party, String> getter, BiConsumer<Party, String> setter) {
+    private record Binding(JTextComponent field, JComponent component, InvoiceData.Field group, String toolTip,
+                           Function<Party, String> getter, BiConsumer<Party, String> setter, boolean template) {
     }
 
     private final List<Binding> bindings = new ArrayList<>();
@@ -41,7 +57,7 @@ class PartyPanel extends FormPanel {
      * @param headerCaption Caption of the header row.
      * @param header        Optional component shown in the first row, e.g. the preset chooser of the editor.
      */
-    PartyPanel(boolean seller, String headerCaption, JComponent header) {
+    public PartyPanel(boolean seller, String headerCaption, JComponent header) {
         this(seller, headerCaption, header, false);
     }
 
@@ -67,6 +83,9 @@ class PartyPanel extends FormPanel {
         row(I18n.t("party.street"), field(address, 14, null, p -> p.street, (p, v) -> p.street = v, seller ? "BT-35" : "BT-50"));
         row(I18n.t("party.postcode"), field(address, 6, null, p -> p.zip, (p, v) -> p.zip = v, seller ? "BT-38" : "BT-53"),
                 I18n.t("party.city"), field(address, 10, null, p -> p.city, (p, v) -> p.city = v, seller ? "BT-37" : "BT-52"));
+        // As wide as the country below: in the same column, the other one is empty.
+        row(I18n.t("party.state"), field(address, 3, I18n.t("party.state.tip"), p -> p.state, (p, v) -> p.state = v,
+                seller ? "BT-39" : "BT-54"), "", new JLabel());
         row(I18n.t("party.country"), field(details, 3, I18n.t("party.country.tip"), p -> p.country, (p, v) -> p.country = v,
                         seller ? "BT-40" : "BT-55"),
                 I18n.t("party.vatId"), field(details, 10, null, p -> p.vatId, (p, v) -> p.vatId = v, seller ? "BT-31" : "BT-48"));
@@ -84,15 +103,118 @@ class PartyPanel extends FormPanel {
                     p -> p.accountHolder, (p, v) -> p.accountHolder = v, "BT-85"));
         } else {
             row(I18n.t("party.email"), field(email, 14, null, p -> p.email, (p, v) -> p.email = v, "BT-49", "BT-58"));
+            row(I18n.t("print.label.buyer.customerId"), customerId(), "", new JLabel());
         }
         if (withLabel) {
+            addTemplates();
             section(I18n.t("party.paymentAsBuyer"));
-            row(I18n.t("party.terms"), field(null, 14, I18n.t("party.terms.tip"),
-                    p -> p.paymentTerms, (p, v) -> p.paymentTerms = v));
+            row(I18n.t("print.label.buyer.customerId"), customerId(), "", new JLabel());
+            LinesField terms = new LinesField(14);
+            bind(new Binding(terms.area(), terms, null, I18n.t("party.terms.tip"), p -> p.paymentTerms,
+                    (p, v) -> p.paymentTerms = v, false));
+            row(I18n.t("party.terms"), terms);
             row(I18n.t("party.daysUntilDue"), field(null, 6, I18n.t("party.daysUntilDue.tip"),
                     p -> p.paymentDays == null ? null : String.valueOf(p.paymentDays), (p, v) -> p.paymentDays = parseDays(v)));
         }
         setParty(null);
+    }
+
+    private JTextField customerId() {
+        return field(InvoiceData.Field.BUYER_DETAILS, 3, null, p -> p.customerId, (p, v) -> p.customerId = v, "BT-46");
+    }
+
+    /**
+     * Adds the text templates of a seller, and below them an example of the one that is edited (or its error).
+     */
+    private void addTemplates() {
+        section(I18n.t("party.templates"));
+        InvoiceData sample = SampleInvoice.create(3);
+        sample.totals();
+        // The text comes from the user: never as HTML.
+        JLabel example = new JLabel(" ");
+        example.putClientProperty("html.disable", Boolean.TRUE);
+        LafStyle.foreground(example, "Label.disabledForeground");
+        // A long text doesn't make the form wider.
+        example.setPreferredSize(new Dimension(10, example.getPreferredSize().height));
+        // The reference is for the bank, it has one line.
+        JTextField reference = new JTextField(14);
+        LinesField terms = new LinesField(14);
+        LinesField note = new LinesField(14);
+        templateRow("paymentCode.text", new Binding(reference, reference, null, I18n.t("party.templates.tip"),
+                p -> p.referenceTemplate, (p, v) -> p.referenceTemplate = v, true), sample, example);
+        templateRow("party.terms", new Binding(terms.area(), terms, null, I18n.t("party.templates.tip"),
+                p -> p.termsTemplate, (p, v) -> p.termsTemplate = v, true), sample, example);
+        templateRow("editor.note", new Binding(note.area(), note, null, I18n.t("party.templates.tip"),
+                p -> p.noteTemplate, (p, v) -> p.noteTemplate = v, true), sample, example);
+        row("", example);
+    }
+
+    private void templateRow(String caption, Binding b, InvoiceData sample, JLabel example) {
+        bind(b);
+        JTextComponent f = b.field;
+        f.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                showExample(b, sample, example);
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                showExample(b, sample, example);
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                showExample(b, sample, example);
+            }
+        });
+        f.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent e) {
+                showExample(b, sample, example);
+            }
+        });
+        JButton insert = new JButton(I18n.t("template.text.insert"));
+        insert.setToolTipText(I18n.t("template.text.insert.tip"));
+        insert.setFocusable(false);
+        insert.addActionListener(e -> {
+            if (f.isEnabled())
+                FieldMenu.create(f, InvoiceData.TEMPLATE_FIELDS, DocumentTypes.INVOICE.fields()).show(insert, 0, insert.getHeight());
+        });
+        JPanel panel = new JPanel(new BorderLayout(6, 0));
+        panel.add(b.component, BorderLayout.CENTER);
+        // It doesn't grow with the lines of the text.
+        JPanel button = new JPanel(new BorderLayout());
+        button.add(insert, BorderLayout.NORTH);
+        panel.add(button, BorderLayout.EAST);
+        row(I18n.t(caption), panel);
+    }
+
+    /**
+     * Shows the text of a template for a made-up invoice, or the error of the template. Not while the fields are
+     * filled: the last one would be shown.
+     */
+    private void showExample(Binding b, InvoiceData sample, JLabel example) {
+        String error = templateError(b);
+        String template = b.field.getText();
+        example.setText(updating || template.isBlank() ? " "
+                : error != null ? error : I18n.t("party.templates.example", sample.fill(template).replace("\n", " | ")));
+        example.setToolTipText(null);
+        mark(b);
+    }
+
+    /**
+     * @return What is wrong with a template, null if nothing is or the field is none.
+     */
+    private String templateError(Binding b) {
+        if (!b.template || b.field.getText().isBlank())
+            return null;
+        try {
+            TextTemplate.parse(b.field.getText(), InvoiceData.templateFields());
+            return null;
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
     }
 
     /**
@@ -106,7 +228,7 @@ class PartyPanel extends FormPanel {
     /**
      * Called after each change by the user.
      */
-    void setOnChange(Runnable onChange) {
+    public void setOnChange(Runnable onChange) {
         this.onChange = onChange;
     }
 
@@ -132,7 +254,7 @@ class PartyPanel extends FormPanel {
     /**
      * Shows and edits this party. Null clears and disables the fields.
      */
-    void setParty(Party party) {
+    public void setParty(Party party) {
         this.party = party;
         reload();
     }
@@ -155,13 +277,13 @@ class PartyPanel extends FormPanel {
     private void mark(Binding b) {
         boolean modified = party != null && baseline != null
                 && !Outline.same(b.getter.apply(party), b.getter.apply(baseline));
-        Outline.apply(b.field, false, modified);
+        Outline.apply(b.component, templateError(b) != null, modified);
     }
 
     /**
      * Shows the values of the party again, e.g. after it was changed from outside.
      */
-    void reload() {
+    public void reload() {
         updating = true;
         try {
             for (Binding b : bindings) {
@@ -179,8 +301,8 @@ class PartyPanel extends FormPanel {
     private void updateEnabled() {
         for (Binding b : bindings) {
             boolean ok = b.group == null || supported.test(b.group);
-            b.field.setEnabled(party != null && ok);
-            b.field.setToolTipText(ok ? b.toolTip : I18n.t("party.notInProfile"));
+            b.component.setEnabled(party != null && ok);
+            b.component.setToolTipText(ok ? b.toolTip : I18n.t("party.notInProfile"));
         }
     }
 
@@ -190,9 +312,13 @@ class PartyPanel extends FormPanel {
     private JTextField field(InvoiceData.Field group, int columns, String toolTip, Function<Party, String> getter,
                              BiConsumer<Party, String> setter, String... ids) {
         JTextField f = new JTextField(columns);
-        Binding b = new Binding(f, group, TermHelp.combine(toolTip, ids), getter, setter);
+        bind(new Binding(f, f, group, TermHelp.combine(toolTip, ids), getter, setter, false));
+        return f;
+    }
+
+    private void bind(Binding b) {
         bindings.add(b);
-        f.getDocument().addDocumentListener(new DocumentListener() {
+        b.field.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
                 changed(b);
@@ -208,7 +334,6 @@ class PartyPanel extends FormPanel {
                 changed(b);
             }
         });
-        return f;
     }
 
     private void changed(Binding b) {

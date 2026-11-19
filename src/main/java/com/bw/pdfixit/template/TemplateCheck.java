@@ -4,6 +4,11 @@ import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.PdfTagger;
 import com.bw.pdfixit.Redactor;
 import com.bw.pdfixit.fonts.PdfFonts;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.FieldDef;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -22,13 +27,64 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Checks a template and its layout when the template is chosen, before an invoice is generated. No UI involved.<br>
+ * Checks a template: the PDF of the letterhead and its layout, for every kind of document. No UI involved.<br>
+ * It sees no content: the data of a document is checked elsewhere (see below). Use it through
+ * {@link DocumentType#check}, which adds the checks of the kind.<br>
  * Errors stop the generation; warnings and infos are shown to the user.
+ *
+ * <h2>The PDF</h2>
+ * <ul>
+ * <li>It can't be read, or needs a password: error.</li>
+ * <li>It has no pages: error.</li>
+ * <li>Its number of pages or the size of its first page is not the one the layout was made for
+ * ({@link Layout#pageCount}, {@link Layout#pageWidth}, {@link Layout#pageHeight}, ±0.5 mm): the layout belongs to
+ * another letterhead, error.</li>
+ * <li>It is tagged: the tags are removed when it is printed on, info.</li>
+ * <li>A font is not embedded and can't be replaced: error.</li>
+ * </ul>
+ *
+ * <h2>Paper and following pages</h2>
+ * The pages are first fitted to the paper of the layout ({@link PageFit#apply}), all checks after this use the
+ * positions as they are printed.
+ * <ul>
+ * <li>The letterhead doesn't fit on the paper ({@link Layout#paper}, {@link Layout#paperPosition}), on the first or
+ * the following pages: warning.</li>
+ * <li>The page of the following pages ({@link Layout#continuation}): {@code TEMPLATE} needs a second page in the
+ * PDF, {@code PDF} needs the separate PDF ({@link Layout#continuationPdf}) with pages, else error. {@code PAGE1} uses
+ * the first page again, {@code BLANK} an empty page.</li>
+ * </ul>
+ *
+ * <h2>The elements</h2>
+ * <ul>
+ * <li>A fixed element or its shown label is not on its page: error. It lies on text of the letterhead: warning.</li>
+ * <li>The id of a field is not in the {@link com.bw.pdfixit.template.model.FieldCatalog} of the kind: error.</li>
+ * <li>A field that may only flow (e.g. a table) is fixed, or a field that may only be fixed (e.g. the page number)
+ * is in the body: error, see {@link FieldDef.Placement}.</li>
+ * <li>A field is twice in the body: error.</li>
+ * <li>The picture of an element is not in {@link Layout#images}: error.</li>
+ * <li>A text or label that is a template, in each language: an unknown field, a wrong format or a missing bracket,
+ * see {@link TextTemplate#parse}: error.</li>
+ * </ul>
+ *
+ * <h2>The body</h2>
+ * <ul>
+ * <li>There are parts but no region on the first page: error.</li>
+ * <li>A region is not on its page: error. It lies on text of the letterhead: warning.</li>
+ * </ul>
+ *
+ * <h2>Checked elsewhere</h2>
+ * <ul>
+ * <li>The checks of a kind: {@link DocumentType#check(Layout, List)}, e.g. of what a field needs besides it, or of
+ * the columns of a table.</li>
+ * <li>The content, when it is rendered ({@link TemplateEngine}): a value that doesn't fit, a field of the layout
+ * without a value, and the notes of the content ({@link DocumentContent}), e.g. why a field has no value.</li>
+ * <li>The data itself, by the kind.</li>
+ * </ul>
  */
 public final class TemplateCheck {
 
     /**
-     * Two page sizes differ if they differ by more than this (mm).
+     * Two-page sizes differ if they differ by more than this (mm).
      */
     private static final double SIZE_TOLERANCE = 0.5;
 
@@ -42,27 +98,6 @@ public final class TemplateCheck {
      */
     public static boolean hasErrors(List<Problem> problems) {
         return problems.stream().anyMatch(p -> p.severity() == Problem.Severity.ERROR);
-    }
-
-    /**
-     * Checks a template file with the layout found for it.
-     */
-    public static List<Problem> check(Path template, LayoutFiles.Found found) {
-        List<Problem> problems = new ArrayList<>();
-        if (found.isDefault())
-            problems.add(info("template.check.defaultLayout"));
-        if (found.foreignBeside() != null)
-            problems.add(info("template.check.foreignJson", found.foreignBeside().getFileName(),
-                    found.file() != null ? found.file() : LayoutFiles.defaultDirectory()));
-        byte[] pdf;
-        try {
-            pdf = Files.readAllBytes(template);
-        } catch (IOException e) {
-            problems.add(error("template.check.unreadable", e.getMessage()));
-            return problems;
-        }
-        problems.addAll(check(pdf, found.layout()));
-        return problems;
     }
 
     /**
@@ -104,6 +139,14 @@ public final class TemplateCheck {
                 problems.add(error("template.check.font", font.name(), reason));
         }
 
+        // From here on: the pages as they are printed, the positions of the layout are on them.
+        boolean cutOff = PageFit.isCutOff(size[0], size[1], layout.paper, layout.paperPosition);
+        double[] secondSize = pages >= 2 ? sizeMm(document.getPage(1)) : null;
+        PageFit.apply(document, layout, false);
+        // The object of a page remembers its size before.
+        first = document.getPage(0);
+        size = sizeMm(first);
+
         // The page of the following pages: its size and its text.
         PDDocument otherDocument = null;
         try {
@@ -112,17 +155,26 @@ public final class TemplateCheck {
             if (continuation == null && pages >= 2)
                 continuation = Layout.Continuation.TEMPLATE;
             if (continuation == Layout.Continuation.TEMPLATE) {
-                if (pages >= 2)
+                if (pages >= 2) {
                     nextPage = document.getPage(1);
-                else
+                    cutOff |= PageFit.isCutOff(secondSize[0], secondSize[1], layout.nextPaper,
+                            layout.nextPaperPosition);
+                } else
                     problems.add(error("template.check.noPage2"));
             } else if (continuation == Layout.Continuation.PAGE1) {
                 nextPage = first;
             } else if (continuation == Layout.Continuation.PDF) {
                 otherDocument = loadContinuation(layout, problems);
-                if (otherDocument != null)
+                if (otherDocument != null) {
+                    double[] otherSize = sizeMm(otherDocument.getPage(0));
+                    cutOff |= PageFit.isCutOff(otherSize[0], otherSize[1], layout.nextPaper,
+                            layout.nextPaperPosition);
+                    PageFit.apply(otherDocument, layout, true);
                     nextPage = otherDocument.getPage(0);
+                }
             }
+            if (cutOff)
+                problems.add(new Problem(Problem.Severity.WARNING, I18n.t("template.check.cutOff"), null));
             double[] nextSize = nextPage == null ? size : sizeMm(nextPage);
             List<Redactor.Region> words = Redactor.findText(document, WORD);
             List<Rectangle2D> firstText = text(words, 1, first);
@@ -141,46 +193,41 @@ public final class TemplateCheck {
     }
 
     private static PDDocument loadContinuation(Layout layout, List<Problem> problems) {
-        Path file = layout.continuationFile;
-        if (file == null) {
-            problems.add(error("template.check.continuationMissing", "-"));
-            return null;
+        if (layout.continuationPdf != null) {
+            try {
+                PDDocument other = Loader.loadPDF(layout.continuationPdf);
+                if (other.getNumberOfPages() > 0)
+                    return other;
+                other.close();
+            } catch (IOException e) {
+                // Reported below.
+            }
         }
-        try {
-            PDDocument other = Loader.loadPDF(Files.readAllBytes(file));
-            if (other.getNumberOfPages() > 0)
-                return other;
-            other.close();
-        } catch (IOException e) {
-            // Reported below.
-        }
-        problems.add(error("template.check.continuationMissing", file));
+        problems.add(error("template.check.continuationMissing"));
         return null;
     }
 
     private static void checkElements(Layout layout, List<Problem> problems, double[] size, double[] nextSize,
                                       List<Rectangle2D> firstText, List<Rectangle2D> nextText) {
-        Set<String> fixedIds = new HashSet<>();
+        // A field may have several regions, and be in the body too.
         for (Element e : layout.fields) {
             checkKind(layout, e, true, problems);
-            if (e.type == Element.Type.FIELD && !fixedIds.add(e.id + (e.next ? "/next" : "")))
-                problems.add(error(e, "template.check.duplicate"));
             double[] s = e.next ? nextSize : size;
             List<Rectangle2D> text = e.next ? nextText : firstText;
             checkRect(e, e.rect, s, text, problems);
-            if (e.label != null && e.label.rect != null && e.isLabelShown())
+            if (e.label != null && e.label.rect != null && e.isLabelShown(layout.fields()))
                 checkRect(e, e.label.rect, s, text, problems);
         }
         Set<String> flowingIds = new HashSet<>();
         for (Element e : layout.parts) {
             checkKind(layout, e, false, problems);
-            if (e.type != Element.Type.FIELD)
-                continue;
-            if (fixedIds.contains(e.id) || fixedIds.contains(e.id + "/next"))
-                problems.add(error(e, "template.check.fixedAndFlowing"));
-            if (!flowingIds.add(e.id))
+            if (e.type == Element.Type.FIELD && !flowingIds.add(e.id))
                 problems.add(error(e, "template.check.duplicate"));
         }
+        for (Element e : layout.fields)
+            checkTexts(layout, e, problems);
+        for (Element e : layout.parts)
+            checkTexts(layout, e, problems);
         if (!layout.parts.isEmpty() && layout.region(false) == null)
             problems.add(error("template.check.noBody"));
         for (Region r : layout.regions) {
@@ -194,17 +241,36 @@ public final class TemplateCheck {
     }
 
     /**
+     * Checks the fields in the text (in all languages) and in the label of an element.
+     */
+    private static void checkTexts(Layout layout, Element e, List<Problem> problems) {
+        List<String> texts = new ArrayList<>();
+        if (e.type == Element.Type.TEXT && e.template)
+            texts.addAll(e.text.values());
+        if (e.isLabelShown(layout.fields()) && e.label != null && e.label.template && e.label.text != null)
+            texts.add(e.label.text);
+        for (String text : texts) {
+            try {
+                TextTemplate.parse(text, layout.fields().textFields());
+            } catch (IllegalArgumentException ex) {
+                problems.add(new Problem(Problem.Severity.ERROR,
+                        I18n.t("template.text.error", text, ex.getMessage()), e, 0));
+            }
+        }
+    }
+
+    /**
      * Checks the id, the placement and the picture of an element.
      */
     private static void checkKind(Layout layout, Element e, boolean fixed, List<Problem> problems) {
         switch (e.type) {
             case FIELD -> {
-                LayoutField f = e.field();
+                FieldDef f = e.field(layout.fields());
                 if (f == null)
                     problems.add(error(e, "template.check.unknownField"));
-                else if (fixed && f.placement == LayoutField.Placement.FLOWING_ONLY)
+                else if (fixed && f.placement == FieldDef.Placement.FLOWING_ONLY)
                     problems.add(error(e, "template.check.flowingOnly"));
-                else if (!fixed && f.placement == LayoutField.Placement.FIXED_ONLY)
+                else if (!fixed && f.placement == FieldDef.Placement.FIXED_ONLY)
                     problems.add(error(e, "template.check.fixedOnly"));
             }
             case IMAGE -> {
@@ -221,7 +287,7 @@ public final class TemplateCheck {
         if (!rect.isInside(size[0], size[1]))
             problems.add(error(e, "template.check.outsidePage"));
         else if (containsText(rect, text))
-            problems.add(new Problem(Problem.Severity.WARNING, I18n.t("template.check.templateText", e.name()), e.name()));
+            problems.add(new Problem(Problem.Severity.WARNING, I18n.t("template.check.templateText", e.name()), e, 0));
     }
 
     private static boolean containsText(Rect rect, List<Rectangle2D> text) {
@@ -251,7 +317,7 @@ public final class TemplateCheck {
     /**
      * Width and height of the displayed page in mm.
      */
-    static double[] sizeMm(PDPage page) {
+    public static double[] sizeMm(PDPage page) {
         PDRectangle box = page.getCropBox();
         double w = Rect.toMm(box.getWidth());
         double h = Rect.toMm(box.getHeight());
@@ -268,7 +334,7 @@ public final class TemplateCheck {
     }
 
     private static Problem error(Element e, String key) {
-        return new Problem(Problem.Severity.ERROR, I18n.t(key, e.name()), e.name());
+        return new Problem(Problem.Severity.ERROR, I18n.t(key, e.name()), e, 0);
     }
 
     private static Problem info(String key, Object... args) {

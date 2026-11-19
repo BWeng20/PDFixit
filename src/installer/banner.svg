@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- The strip at the top of the installer pages (WixUIBannerBmp, 493 x 58). The installer writes the title and the
+     description on the left, so the left part stays white; the program icon is on the right. -->
+<svg width="493" height="58" viewBox="0 0 493 58" version="1.1"
+     xmlns="http://www.w3.org/2000/svg">
+    <rect width="493" height="58" fill="#FFFFFF"/>
+    <!-- Copy of src/main/resources/icon.svg (24 x 24), 48 x 48 px: change it there and here. -->
+    <g transform="translate(441,5) scale(2)">
+        <!-- "PDF" in Roboto 12.4 at (0, 10), as paths. -->
+        <path stroke="#DD0000" fill="#DD0000" d="M2.19 6.55L2.19 10L1.02 10L1.02 1.19L4.27 1.19Q5.72 1.19 6.53 1.94Q7.36 2.67 7.36 3.89Q7.36 5.17 6.55 5.86Q5.75 6.55 4.27 6.55L2.19 6.55ZM2.19 5.61L4.27 5.61Q5.2 5.61 5.7 5.17Q6.2 4.72 6.2 3.89Q6.2 3.11 5.7 2.64Q5.2 2.17 4.34 2.14L2.19 2.14L2.19 5.61ZM8.83 10L8.83 1.19L11.33 1.19Q12.47 1.19 13.35 1.7Q14.24 2.2 14.72 3.14Q15.21 4.08 15.21 5.3L15.21 5.86Q15.21 7.11 14.72 8.05Q14.25 8.98 13.35 9.48Q12.46 9.98 11.27 10L8.83 10ZM10 2.14L10 9.05L11.22 9.05Q12.57 9.05 13.32 8.22Q14.07 7.38 14.07 5.84L14.07 5.33Q14.07 3.83 13.35 3Q12.64 2.16 11.36 2.14L10 2.14ZM21.82 6.11L18.13 6.11L18.13 10L16.96 10L16.96 1.19L22.43 1.19L22.43 2.14L18.13 2.14L18.13 5.16L21.82 5.16L21.82 6.11Z"/>
+        <g transform="translate(22.20,2.10) rotate(75) scale(1.10)" fill="#F0F0F0" stroke="#F0F0F0" stroke-width="0.3" stroke-linejoin="round">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(22.02,1.92) rotate(75) scale(1.10)" fill="#F0F0F0" stroke="#F0F0F0" stroke-width="0.3" stroke-linejoin="round">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(21.84,1.74) rotate(75) scale(1.10)" fill="#F0F0F0" stroke="#F0F0F0" stroke-width="0.3" stroke-linejoin="round">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(21.66,1.56) rotate(75) scale(1.10)" fill="#F0F0F0" stroke="#F0F0F0" stroke-width="0.3" stroke-linejoin="round">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(21.48,1.38) rotate(75) scale(1.10)" fill="#F0F0F0" stroke="#F0F0F0" stroke-width="0.3" stroke-linejoin="round">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(21.30,1.20) rotate(75) scale(1.10)" fill="#F0F0F0" stroke="#F0F0F0" stroke-width="0.3" stroke-linejoin="round">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(22.20,2.10) rotate(75) scale(1.10)" fill="#9A9A9A">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(22.02,1.92) rotate(75) scale(1.10)" fill="#909090">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(21.84,1.74) rotate(75) scale(1.10)" fill="#868686">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(21.66,1.56) rotate(75) scale(1.10)" fill="#7D7D7D">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(21.48,1.38) rotate(75) scale(1.10)" fill="#737373">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+        <g transform="translate(21.30,1.20) rotate(75) scale(1.10)" fill="black">
+            <path d="M 10.5 2.97 L 10.5 7 L 13.5 7 L 13.5 2.97 A 4.5 4.5 0 1 1 10 2.97 Z"/>
+            <rect x="10" y="9" width="4" height="13" rx="1.5"/>
+        </g>
+    </g>
+</svg>

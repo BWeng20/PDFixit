@@ -13,10 +13,18 @@ public class Party {
     public String street;
     public String zip;
     public String city;
+    /**
+     * The state, province or another region of the country ("country subdivision", BT-39 and BT-54). Optional.
+     */
+    public String state;
     public String country = "DE";
     public String vatId;
     public String taxId;
     public String email;
+    /**
+     * The customer number, only used for the buyer (its identifier, BT-46).
+     */
+    public String customerId;
     /**
      * Contact person and phone, only used for the seller. XRechnung requires them.
      */
@@ -30,11 +38,20 @@ public class Party {
     public String accountHolder;
 
     /**
-     * Only for presets of a buyer: default payment terms and days until due. A new invoice takes them over
-     * if its own values are empty, see {@link InvoiceData#applyBuyerPaymentDefaults}. Not part of the invoice.
+     * Only for presets of a buyer: default payment terms and days until due. An invoice takes them over if its own
+     * values are empty or still those of another buyer, see {@link InvoiceData#applyBuyerPaymentDefaults}. Not part of
+     * the invoice.
      */
     public String paymentTerms;
     public Integer paymentDays;
+
+    /**
+     * Only for presets of a seller: the {@link com.bw.pdfixit.template.TextTemplate}s of the remittance information, the payment terms and the
+     * note. They are used for an invoice whose own text is empty, see {@link InvoiceData#templateTexts}.
+     */
+    public String referenceTemplate;
+    public String termsTemplate;
+    public String noteTemplate;
 
     /**
      * Only for presets: in which preset lists of the invoice editor the party is offered.
@@ -52,8 +69,8 @@ public class Party {
      * The values compared by {@link #findBestMatch}, besides the name.
      */
     private static final List<Function<Party, String>> MATCH_FIELDS = List.of(
-            p -> p.street, p -> p.zip, p -> p.city, p -> p.country, p -> p.vatId, p -> p.taxId, p -> p.email,
-            p -> p.contactName, p -> p.phone, p -> p.iban, p -> p.bic, p -> p.accountHolder);
+            p -> p.street, p -> p.zip, p -> p.city, p -> p.state, p -> p.country, p -> p.vatId, p -> p.taxId,
+            p -> p.email, p -> p.customerId, p -> p.contactName, p -> p.phone, p -> p.iban, p -> p.bic, p -> p.accountHolder);
 
     private static String norm(String s) {
         return s == null ? "" : s.replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
@@ -149,10 +166,12 @@ public class Party {
         street = o.street;
         zip = o.zip;
         city = o.city;
+        state = o.state;
         country = o.country;
         vatId = o.vatId;
         taxId = o.taxId;
         email = o.email;
+        customerId = o.customerId;
         contactName = o.contactName;
         phone = o.phone;
         iban = o.iban;
@@ -160,6 +179,16 @@ public class Party {
         accountHolder = o.accountHolder;
         paymentTerms = o.paymentTerms;
         paymentDays = o.paymentDays;
+        copyTemplates(o);
+    }
+
+    /**
+     * Copies only the text templates of the other party into this one.
+     */
+    public void copyTemplates(Party o) {
+        referenceTemplate = o.referenceTemplate;
+        termsTemplate = o.termsTemplate;
+        noteTemplate = o.noteTemplate;
     }
 
     /**
@@ -169,6 +198,8 @@ public class Party {
         return o != null && asSeller == o.asSeller && asBuyer == o.asBuyer
                 && Objects.equals(label, o.label) && Objects.equals(name, o.name)
                 && Objects.equals(paymentTerms, o.paymentTerms) && Objects.equals(paymentDays, o.paymentDays)
+                && Objects.equals(referenceTemplate, o.referenceTemplate)
+                && Objects.equals(termsTemplate, o.termsTemplate) && Objects.equals(noteTemplate, o.noteTemplate)
                 && MATCH_FIELDS.stream().allMatch(f -> Objects.equals(f.apply(this), f.apply(o)));
     }
 

@@ -1,7 +1,6 @@
 package com.bw.pdfixit.ui;
 
 import javax.swing.JEditorPane;
-import javax.swing.UIManager;
 import javax.swing.plaf.basic.BasicHTML;
 import javax.swing.text.DefaultCaret;
 import java.awt.KeyboardFocusManager;
@@ -37,8 +36,8 @@ public class HtmlLabel extends JEditorPane {
         this.setOpaque(false);
         this.setBorder(null);
         this.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-        this.setFont(UIManager.getFont("Label.font"));
-        this.setForeground(UIManager.getColor("Label.foreground"));
+        LafStyle.font(this, "Label.font", java.awt.Font.PLAIN, 1f);
+        LafStyle.foreground(this, "Label.foreground");
         this.setCaret(new DefaultCaret() {
             @Override
             public void setVisible(boolean visible) {

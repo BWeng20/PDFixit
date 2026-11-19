@@ -70,6 +70,15 @@ public final class I18n {
     }
 
     private static final Locale systemLocale = Locale.getDefault();
+    private static final Locale systemFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
+
+    /**
+     * The locale of the number and date formats of the system, also if the program shows another language: e.g. for
+     * text that goes to a spreadsheet.
+     */
+    public static Locale getSystemFormatLocale() {
+        return systemFormatLocale;
+    }
 
     private static ResourceBundle bundle() {
         ResourceBundle b = bundle;
@@ -154,6 +163,16 @@ public final class I18n {
      */
     public static String getPreferredLanguage() {
         return Preferences.getInstance().getString(Preferences.USER_PREF_LANGUAGE, SYSTEM);
+    }
+
+    /**
+     * True if the language of the code is the one the program shows, e.g. when the user chooses it again.
+     *
+     * @param code A language code, or {@link #SYSTEM}.
+     */
+    public static boolean isActive(String code) {
+        Locale l = code == null || code.isBlank() ? systemLocale : Locale.forLanguageTag(code);
+        return l.getLanguage().equals(getLocale().getLanguage());
     }
 
     public static void setPreferredLanguage(String code) {

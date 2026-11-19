@@ -17,7 +17,7 @@ import java.util.Map;
  * <ol>
  * <li>the first page of the continuation PDF is imported as last page (before the conversion, so that its fonts are
  * embedded, too)</li>
- * <li>the document is converted to the PDF/A-3 level of the invoice ({@link PdfStandard#convertTo})</li>
+ * <li>the document is converted to the PDF/A-3 level of the generated document ({@link PdfStandard#convertTo})</li>
  * <li>the logical structure is removed ({@link PdfTagger#removeTags})</li>
  * </ol>
  * A security handler without password is removed: the result is never encrypted.
@@ -25,7 +25,7 @@ import java.util.Map;
 public final class TemplatePreparer {
 
     /**
-     * The levels an invoice can have.
+     * The levels a generated document can have.
      */
     public static final List<PdfStandardProfile> LEVELS = List.of(PdfStandardProfile.PDFA_3A,
             PdfStandardProfile.PDFA_3B, PdfStandardProfile.PDFA_3U);
@@ -63,9 +63,11 @@ public final class TemplatePreparer {
     public static Prepared prepare(byte[] template, byte[] continuationPdf, PdfStandardProfile level)
             throws IOException {
         if (!LEVELS.contains(level))
-            throw new IllegalArgumentException("Not a level of an invoice: " + level);
+            throw new IllegalArgumentException("Not a level of a generated document: " + level);
         PDDocument document = Loader.loadPDF(template);
         try {
+            // What a template file adds never gets into a generated document.
+            TemplateFile.strip(document);
             int templatePages = document.getNumberOfPages();
             if (continuationPdf != null)
                 document = withContinuationPage(document, continuationPdf);

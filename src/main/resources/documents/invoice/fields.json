@@ -1,0 +1,70 @@
+{
+  "groups": [
+    {
+      "id": "invoice",
+      "fields": [
+        {"id": "number"},
+        {"id": "issueDate", "format": "date"},
+        {"id": "deliveryDate", "format": "date"},
+        {"id": "period", "format": "period"},
+        {"id": "periodStart", "format": "date"},
+        {"id": "periodEnd", "format": "date"},
+        {"id": "buyerReference"},
+        {"id": "note", "kind": "block"},
+        {"id": "vatExemptionReason", "kind": "block"},
+        {"id": "lines", "kind": "table", "placement": "flowing", "style": "table"},
+        {"id": "totals", "kind": "table", "placement": "flowing", "style": "sums", "keepWithPrevious": "lines",
+          "keepFollowing": true},
+        {"id": "page", "kind": "page", "placement": "fixed", "label": false}
+      ]
+    },
+    {
+      "id": "payment",
+      "fields": [
+        {"id": "due", "format": "amount"},
+        {"id": "dueDate", "format": "date"},
+        {"id": "paymentTerms", "kind": "block"},
+        {"id": "paymentReference"},
+        {"id": "seller.accountHolder", "shortName": true},
+        {"id": "seller.iban", "shortName": true},
+        {"id": "seller.bic", "shortName": true},
+        {"id": "paymentCode", "kind": "code", "label": false}
+      ]
+    },
+    {
+      "id": "seller",
+      "prefix": true,
+      "fields": [
+        {"id": "seller.address", "kind": "block", "label": false, "joinable": true, "shortName": true},
+        {"id": "seller.name", "shortName": true},
+        {"id": "seller.street"},
+        {"id": "seller.zip"},
+        {"id": "seller.city"},
+        {"id": "seller.state"},
+        {"id": "seller.country"},
+        {"id": "seller.vatId"},
+        {"id": "seller.taxId"},
+        {"id": "seller.email"},
+        {"id": "seller.contactName"},
+        {"id": "seller.phone"}
+      ]
+    },
+    {
+      "id": "buyer",
+      "prefix": true,
+      "fields": [
+        {"id": "buyer.customerId"},
+        {"id": "buyer.address", "kind": "block", "label": false, "joinable": true, "shortName": true},
+        {"id": "buyer.name", "shortName": true},
+        {"id": "buyer.street"},
+        {"id": "buyer.zip"},
+        {"id": "buyer.city"},
+        {"id": "buyer.state"},
+        {"id": "buyer.country"},
+        {"id": "buyer.vatId"},
+        {"id": "buyer.taxId"},
+        {"id": "buyer.email"}
+      ]
+    }
+  ]
+}

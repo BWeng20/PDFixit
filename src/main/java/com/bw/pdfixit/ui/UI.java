@@ -7,6 +7,8 @@ import com.bw.jtools.ui.ShapeMultiResolutionImage;
 import com.bw.pdfixit.*;
 import com.bw.pdfixit.fonts.FontEmbedException;
 import com.bw.pdfixit.invoice.EInvoice;
+import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.invoice.Role;
 import com.bw.pdfixit.model.DocumentProxy;
 import com.bw.pdfixit.model.MergeOptions;
 import com.bw.pdfixit.model.Page;
@@ -19,10 +21,14 @@ import com.bw.pdfixit.ui.fonts.ImportedFontsDialog;
 import com.bw.pdfixit.ui.invoice.InvoiceEditorPanel;
 import com.bw.pdfixit.ui.wizard.StartPage;
 import com.bw.pdfixit.ui.wizard.Wizard;
+import com.bw.pdfixit.ui.wizard.WizardHost;
 import com.bw.pdfixit.ui.wizard.Wizards;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.FlatLaf;
+import com.formdev.flatlaf.fonts.inter.FlatInterFont;
+import com.formdev.flatlaf.fonts.jetbrains_mono.FlatJetBrainsMonoFont;
 import com.formdev.flatlaf.fonts.roboto.FlatRobotoFont;
+import com.formdev.flatlaf.fonts.roboto_mono.FlatRobotoMonoFont;
 import com.formdev.flatlaf.util.SystemInfo;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.multipdf.Splitter;
@@ -75,9 +81,39 @@ import java.util.function.Consumer;
  * The UI holds the controls, the document and all actions. The panels ({@link DocumentPanel},
  * {@link StandardPanel}, {@link PageToolsStrip}, ...) only arrange the controls, they get them from here.
  */
-public class UI extends JPanel {
+public class UI extends JPanel implements WizardHost {
 
-    public static JFrame mainWindow;
+    /**
+     * The windows of the apps that are open, the PDF windows and the Invoice Manager (only used on the event dispatch thread): the
+     * program ends when the last one is closed.
+     */
+    private static int openWindows;
+
+    /**
+     * The PDF window that was active last, null if none is open (only used on the event dispatch thread). A start of
+     * PDFixit without files brings it to the front.
+     */
+    private static UI lastActive;
+
+    /**
+     * True when the handler of the system's quit is installed (only used on the event dispatch thread).
+     */
+    private static boolean quitHandlerSet;
+
+    /**
+     * The window of this user interface.
+     */
+    private JFrame frame;
+
+    /**
+     * The file name of the document, shown in the title of the window; null without a document or for a generated one.
+     */
+    private String documentName;
+
+    /**
+     * True when {@link #setupLookAndFeel()} has run (only used on the event dispatch thread).
+     */
+    private static boolean lookAndFeelSet;
 
     private static final Map<String, Icon> icons = new HashMap<>();
 
@@ -94,8 +130,8 @@ public class UI extends JPanel {
     protected static FileNameExtensionFilter imageFilter = new FileNameExtensionFilter(I18n.t("filter.image"), "jpeg", "jpg", "png");
     protected static FileNameExtensionFilter sigFilter = new FileNameExtensionFilter(I18n.t("filter.p12"), "p12");
 
-    final JTextField ownerPasswordField = new JTextField();
-    final JTextField userPasswordField = new JTextField();
+    final RevealPasswordField ownerPasswordField = new RevealPasswordField();
+    final RevealPasswordField userPasswordField = new RevealPasswordField();
 
     final JButton saveButton = new JButton(I18n.t("ui.save"));
     final JCheckBox compression = new JCheckBox(I18n.t("ui.compression"));
@@ -124,14 +160,7 @@ public class UI extends JPanel {
     final InvoiceActions invoiceActions = new InvoiceActions(this, toaster);
     private PageWidget selectedPage;
 
-    final JLabel pdfStandard = new JLabel() {
-        @Override
-        public void updateUI() {
-            super.updateUI();
-            // Gray like other hints. Set here, so it follows a change of the look and feel.
-            setForeground(UIManager.getColor("Label.disabledForeground"));
-        }
-    };
+    final JLabel pdfStandard = new JLabel();
     final JButton standardButton = new JButton(I18n.t("ui.standardButton"));
     final JButton generateOwner = new JButton(getIcon("svg/button-generate"));
     /**
@@ -190,7 +219,7 @@ public class UI extends JPanel {
     final JCheckBox sign = new JCheckBox(I18n.t("ui.sign"));
     final JLabel signatureKeyFileName = new JLabel();
     private File signatureKeyFile;
-    final JPasswordField signaturePasswordField = new JPasswordField();
+    final RevealPasswordField signaturePasswordField = new RevealPasswordField();
     final JButton browseSignature = new JButton(I18n.t("ui.selectP12"));
 
 
@@ -213,6 +242,7 @@ public class UI extends JPanel {
     final JMenuItem renderToImageButton = new JMenuItem(I18n.t("ui.toImage.item"));
     final JMenuItem renderAllToImageButton = new JMenuItem(I18n.t("ui.allToImages.item"));
     final RoundSvgButton redactButton = new RoundSvgButton("/svg/page-tool-redact.svg");
+    final RoundSvgButton qrButton = new RoundSvgButton("/svg/page-tool-qr.svg");
     final RoundSvgButton rotateClockwiseButton = new RoundSvgButton("/svg/page-tool-rotate.svg");
     final RoundSvgButton rotateAllClockwiseButton = new RoundSvgButton("/svg/page-tool-rotate-all.svg");
     /**
@@ -281,9 +311,6 @@ public class UI extends JPanel {
 
     final RoundSvgButton permissionHelp = RoundSvgButton.createBadge();
     final RoundSvgButton signingHelp = RoundSvgButton.createBadge();
-
-    Font normalFont;
-    Font hintFont;
 
     /////////////////////////////////////////////
     // Splitting
@@ -373,11 +400,8 @@ public class UI extends JPanel {
     public UI() {
         super(new BorderLayout());
 
-        normalFont = UIManager.getFont("Panel.font");
-        hintFont = normalFont.deriveFont(Font.ITALIC);
-
         saveButton.setEnabled(false);
-        saveButton.setFont(normalFont.deriveFont(Font.BOLD, normalFont.getSize2D() * 1.5f));
+        LafStyle.font(saveButton, "Panel.font", Font.BOLD, 1.5f);
         setPrimary(saveButton);
         browseAppendButton.setEnabled(false);
         splitDocument.setEnabled(false);
@@ -429,7 +453,7 @@ public class UI extends JPanel {
      * beside them, one is always open (the document at the start), the pages are on the right. The tabs are described in {@link SideTabs}.
      */
     private JSplitPane createLayout() {
-        final FontMetrics fm = getFontMetrics(normalFont);
+        final FontMetrics fm = getFontMetrics(UIManager.getFont("Panel.font"));
         final int charWith = fm.charWidth('W');
 
         drawer = new TabDrawer();
@@ -462,39 +486,63 @@ public class UI extends JPanel {
         documentTab.add(new BadgedBox(new SigningPanel(this), signingHelp), dgc);
         dgc.gridy = 3;
         documentTab.add(new SplitPanel(this), dgc);
-        drawer.addPanel(TAB_DOCUMENT, documentTab);
+        // The color of a tab is also the color of the lines beside its panel.
+        Color documentColor = new Color(0x4A7FC1);
+        Color invoiceColor = new Color(0x2E9C94);
+        Color permissionsColor = new Color(0xD9962B);
+        drawer.addPanel(TAB_DOCUMENT, documentTab, documentColor);
         // The e-invoice: create or edit it and check it.
-        drawer.addPanel(TAB_INVOICE, new InvoicePanel(this));
+        drawer.addPanel(TAB_INVOICE, new InvoicePanel(this), invoiceColor);
         // The editor uses the height of the window: the items table grows with it.
         drawer.setFillsHeight(TAB_INVOICE);
-        drawer.addPanel(TAB_PERMISSIONS, new BadgedBox(new PermissionsPanel(this), permissionHelp));
+        drawer.addPanel(TAB_PERMISSIONS, new BadgedBox(new PermissionsPanel(this), permissionHelp), permissionsColor);
 
         SideTabs tabs = new SideTabs(List.of(
-                new SideTabs.Spec(TAB_DOCUMENT, I18n.t("ui.tab.document"), "/svg/tab-document.svg", new Color(0x4A7FC1)),
-                new SideTabs.Spec(TAB_INVOICE, I18n.t("ui.tab.invoice"), "/svg/tab-invoice.svg", new Color(0x2E9C94)),
-                new SideTabs.Spec(TAB_PERMISSIONS, I18n.t("ui.tab.permissions"), "/svg/tab-permissions.svg", new Color(0xD9962B))));
+                new SideTabs.Spec(TAB_DOCUMENT, I18n.t("ui.tab.document"), "/svg/tab-document.svg", documentColor),
+                new SideTabs.Spec(TAB_INVOICE, I18n.t("ui.tab.invoice"), "/svg/tab-invoice.svg", invoiceColor),
+                new SideTabs.Spec(TAB_PERMISSIONS, I18n.t("ui.tab.permissions"), "/svg/tab-permissions.svg", permissionsColor)));
         drawer.setOpen(tabs.open());
         // In a small window or with a big font the controls scroll, they are not cut off.
         // The divider can't be moved over the controls: the scroll pane is not narrower than they need.
         JScrollPane controlsScroll = new ProtectedScrollPane(drawer);
         controlsScroll.setBorder(BorderFactory.createEmptyBorder());
         controlsScroll.getVerticalScrollBar().setUnitIncrement(fm.getHeight());
-        JPanel drawerFrame = new JPanel(new BorderLayout());
-        drawerFrame.add(controlsScroll, BorderLayout.CENTER);
+        // The scroll bar takes room beside the controls: the divider follows if it comes or goes, so it doesn't cover
+        // the right edge of the controls.
+        controlsScroll.getVerticalScrollBar().addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent e) {
+                scrollBarChanged();
+            }
+
+            @Override
+            public void componentHidden(ComponentEvent e) {
+                scrollBarChanged();
+            }
+
+            private void scrollBarChanged() {
+                SwingUtilities.invokeLater(() -> {
+                    if (splitPane != null) {
+                        updateDivider();
+                        updateMinimumWindowSize();
+                    }
+                });
+            }
+        });
 
         // Open, add and save are always in reach, also if all tabs are closed.
         JPanel actionBar = new ActionBar(this);
 
-        // Below the drawer: the bar of the open tab that must stay in sight (the invoice tab has the buttons to apply
-        // the invoice), it is not scrolled away with the controls.
-        JPanel barHolder = new JPanel(new BorderLayout());
-        JPanel drawerArea = new JPanel(new BorderLayout());
-        drawerArea.add(drawerFrame, BorderLayout.CENTER);
-        drawerArea.add(barHolder, BorderLayout.SOUTH);
+        // The buttons that apply the invoice are below the invoice panel, inside its lines. They stick to the bottom of
+        // the view while the end of the panel is scrolled out of view, so they stay in reach. The view is repainted
+        // as a whole when it scrolls: a copied area would show the bar at its old place.
+        drawer.setBar(TAB_INVOICE, invoiceEditor.saveBar());
+        controlsScroll.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
+        controlsScroll.getViewport().addChangeListener(e -> drawer.placeBar());
 
         JPanel left = new JPanel(new BorderLayout());
         left.add(tabs, BorderLayout.WEST);
-        left.add(drawerArea, BorderLayout.CENTER);
+        left.add(controlsScroll, BorderLayout.CENTER);
         left.add(actionBar, BorderLayout.SOUTH);
 
         // The margin of the window. On the split pane itself: its divider location counts from its outer edge.
@@ -540,15 +588,9 @@ public class UI extends JPanel {
         invoiceEditor.setShown(tabs.open().contains(TAB_INVOICE));
 
         Runnable showDrawer = () -> {
-            // The line on top has the color of the tab that was opened last.
-            drawerFrame.setBorder(BorderFactory.createMatteBorder(3, 0, 0, 0, tabs.activeColor()));
+            // Each open panel has the lines in the color of its tab, see TabDrawer.
             drawer.setOpen(tabs.open());
             invoiceEditor.setShown(tabs.open().contains(TAB_INVOICE));
-            barHolder.removeAll();
-            if (tabs.open().contains(TAB_INVOICE))
-                barHolder.add(invoiceEditor.saveBar(), BorderLayout.CENTER);
-            barHolder.revalidate();
-            barHolder.repaint();
             left.revalidate();
         };
         showDrawer.run();
@@ -558,6 +600,10 @@ public class UI extends JPanel {
             // back if they need less again.
             updateDivider();
             SwingUtilities.invokeLater(this::updateMinimumWindowSize);
+            // The panel of the tab the user selected is scrolled into view, after the drawer has its new layout.
+            String clicked = tabs.clickedTab();
+            if (clicked != null)
+                SwingUtilities.invokeLater(() -> drawer.scrollToPanel(clicked));
         });
 
         JScrollPane scrollPane = new JScrollPane(pages);
@@ -595,7 +641,7 @@ public class UI extends JPanel {
         zoomFitButton.setToolTipText(I18n.t("zoom.fitWidth.tip"));
         zoomFitButton.addActionListener(e -> pages.setZoom(0, null));
         // The strip is narrow: a smaller font for the percent.
-        zoomLabel.setFont(zoomLabel.getFont().deriveFont(zoomLabel.getFont().getSize2D() * 0.85f));
+        LafStyle.font(zoomLabel, "Label.font", Font.PLAIN, 0.85f);
         // Ctrl and the mouse wheel zoom in the pages, the buttons and the percent follow.
         pages.addPropertyChangeListener("zoom", e -> updateZoomControls());
         pages.addPropertyChangeListener("shownZoom", e -> updateZoomControls());
@@ -881,6 +927,9 @@ public class UI extends JPanel {
 
         ownerPasswordField.getDocument().addDocumentListener(passwordChecker);
         userPasswordField.getDocument().addDocumentListener(passwordChecker);
+        // They are given to others, a generated one is copied e.g. into a password manager.
+        ownerPasswordField.allowCopy();
+        userPasswordField.allowCopy();
     }
 
     /**
@@ -926,7 +975,9 @@ public class UI extends JPanel {
                 ? PdfStandardProfile.PDFA_3B : PdfStandard.pdfa3Level(documentProxy.getDocument())));
         invoiceActions.documentChanged(documentProxy,  true);
 
-        pdfStandard.setFont(hintFont);
+        // Gray and italic like other hints.
+        LafStyle.font(pdfStandard, "Panel.font", Font.ITALIC, 1f);
+        LafStyle.foreground(pdfStandard, "Label.disabledForeground");
         pdfStandard.setToolTipText(I18n.t("ui.pdfStandard.tip"));
         standardButton.setEnabled(false);
         standardButton.setToolTipText(I18n.t("ui.standardButton.tip"));
@@ -979,6 +1030,15 @@ public class UI extends JPanel {
         redactButton.setEnabled(false);
         redactButton.setToolTipText(I18n.t("ui.redact.tip"));
         redactButton.addActionListener(e -> doRedact());
+
+        qrButton.setOpaque(false);
+        qrButton.setEnabled(false);
+        qrButton.setToolTipText(I18n.t("ui.qr.tip"));
+        qrButton.addActionListener(e -> {
+            PageWidget pw = pages.getSelectedPage();
+            if (pw != null && documentProxy != null && documentProxy.getDocument() != null)
+                QrCodesDialog.show(SwingUtilities.getWindowAncestor(this), documentProxy, pw.getPageNumber());
+        });
 
         rotateClockwiseButton.setOpaque(false);
         rotateClockwiseButton.setToolTipText(I18n.t("ui.rotate.tip"));
@@ -1096,44 +1156,50 @@ public class UI extends JPanel {
         try {
             if (!Objects.equals(UIManager.getLookAndFeel().getClass().getName(), laf)) {
                 UIManager.setLookAndFeel(laf);
+                // All windows, also hidden ones and those of dialogs. Each window updates in updateUI() what it
+                // keeps outside of its components, fonts and colors of single components follow by LafStyle.
                 FlatLaf.updateUILater();
-                if (pdfChooser != null)
-                    SwingUtilities.updateComponentTreeUI(pdfChooser);
-                if (imageChooser != null)
-                    SwingUtilities.updateComponentTreeUI(imageChooser);
-                if (savePdfChooser != null)
-                    SwingUtilities.updateComponentTreeUI(savePdfChooser);
-                if (signatureChooser != null)
-                    SwingUtilities.updateComponentTreeUI(signatureChooser);
-                SwingUtilities.updateComponentTreeUI(mergeOptions);
                 Preferences.getInstance().set(Preferences.USER_PREF_LAF, laf);
-                // FlatLaf.updateUILater() updates the windows later (it is queued before this): what needs the
-                // new fonts, colors and sizes (pack, minimum size) has to wait for it.
-                SwingUtilities.invokeLater(() -> {
-                    normalFont = UIManager.getFont("Panel.font");
-                    hintFont = normalFont.deriveFont(Font.ITALIC);
-                    saveButton.setFont(normalFont.deriveFont(Font.BOLD, normalFont.getSize2D() * 1.5f));
-                    setPrimary(saveButton);
-                    setSelectedPage(selectedPage);
-                    Window window = SwingUtilities.getWindowAncestor(this);
-                    if (window instanceof Frame frame && (frame.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH) {
-                        window.validate();
-                    } else if (window != null) {
-                        // The new fonts may need more room, but the window keeps the size the user gave it.
-                        Dimension before = window.getSize();
-                        window.pack();
-                        window.setSize(Math.max(before.width, window.getWidth()), Math.max(before.height, window.getHeight()));
-                    }
-                    updateMinimumWindowSize();
-                    // The controls need more or less room with other fonts.
-                    updateDivider();
-                    Log.info("Switched to %s", laf);
-                });
+                Log.info("Switched to %s", laf);
             }
         } catch (Exception e) {
             System.err.println("Failed to switch LAF to " + laf);
             Log.exception(e);
         }
+    }
+
+    /**
+     * The look and feel has changed ({@link #setLaf}): updates what is not in the component tree of the window, and,
+     * once all components have their new UI, what depends on the new fonts and sizes.
+     */
+    @Override
+    public void updateUI() {
+        super.updateUI();
+        // Also called by the constructor of JPanel, before the fields are set.
+        if (mergeOptions == null)
+            return;
+        // Kept for the next use: not in a window now. The choosers are the same for all windows.
+        for (JComponent c : new JComponent[]{pdfChooser, imageChooser, savePdfChooser, signatureChooser, mergeOptions,
+                imagesMenu})
+            if (c != null)
+                SwingUtilities.updateComponentTreeUI(c);
+        // The children get their new UI after this one.
+        SwingUtilities.invokeLater(() -> {
+            setPrimary(saveButton);
+            setSelectedPage(selectedPage);
+            Window window = SwingUtilities.getWindowAncestor(this);
+            if (window instanceof Frame frame && (frame.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH) {
+                window.validate();
+            } else if (window != null) {
+                // The new fonts may need more room, but the window keeps the size the user gave it.
+                Dimension before = window.getSize();
+                window.pack();
+                window.setSize(Math.max(before.width, window.getWidth()), Math.max(before.height, window.getHeight()));
+            }
+            updateMinimumWindowSize();
+            // The controls need more or less room with other fonts.
+            updateDivider();
+        });
     }
 
     public static String getPref(String key, String defaultValue) {
@@ -1309,6 +1375,11 @@ public class UI extends JPanel {
     private JMenu createFileMenu() {
         int shortcut = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         JMenu file = new JMenu(I18n.t("menu.file"));
+        JMenuItem newWindow = new JMenuItem(I18n.t("menu.file.newWindow"));
+        newWindow.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, shortcut));
+        newWindow.addActionListener(e -> createWindow(List.of(), null));
+        file.add(newWindow);
+        file.addSeparator();
         file.add(createFileItem(I18n.t("menu.file.open"), browseButton,
                 KeyStroke.getKeyStroke(KeyEvent.VK_O, shortcut)));
         file.add(createFileItem(I18n.t("menu.file.add"), browseAppendButton,
@@ -1319,11 +1390,10 @@ public class UI extends JPanel {
         if (!SystemInfo.isMacOS) {
             file.addSeparator();
             JMenuItem exit = new JMenuItem(I18n.t("menu.file.exit"));
+            // The whole program: all PDF windows, and the Invoice Manager.
             exit.addActionListener(e -> {
-                if (confirmExit()) {
-                    saveWindowState();
+                if (confirmExitAll())
                     System.exit(0);
-                }
             });
             file.add(exit);
         }
@@ -1523,6 +1593,10 @@ public class UI extends JPanel {
         }
         if (!Wizards.ALL.isEmpty())
             menu.addSeparator();
+        JMenuItem newTemplate = new JMenuItem(I18n.t("menu.wizards.newTemplate"));
+        newTemplate.setToolTipText(I18n.t("menu.wizards.newTemplate.tip"));
+        newTemplate.addActionListener(e -> com.bw.pdfixit.ui.template.LayoutEditorDialog.create(SwingUtilities.getWindowAncestor(this), (com.bw.pdfixit.template.DocumentType) null));
+        menu.add(newTemplate);
         JMenuItem layout = new JMenuItem(I18n.t("menu.wizards.layout"));
         layout.setToolTipText(I18n.t("menu.wizards.layout.tip"));
         layout.addActionListener(e -> com.bw.pdfixit.ui.template.LayoutEditorDialog.chooseAndEdit(SwingUtilities.getWindowAncestor(this)));
@@ -1549,47 +1623,75 @@ public class UI extends JPanel {
     }
 
     /**
-     * Fills the submenu with the last templates. One that doesn't exist any more looks disabled, and is dropped from
-     * the list when the user clicks it (a disabled item could not be clicked).
+     * Fills the submenu with the last templates, those of letters below those of invoices. One that doesn't exist any
+     * more looks disabled, and is dropped from the list when the user clicks it (a disabled item could not be clicked).
      */
     private void fillRecentTemplates(JMenu menu) {
         menu.removeAll();
-        List<String> recent = Preferences.getInstance().getRecentTemplates();
-        if (recent.isEmpty()) {
+        Preferences prefs = Preferences.getInstance();
+        // One group per kind of document, with a line between them.
+        for (com.bw.pdfixit.template.DocumentType type : com.bw.pdfixit.DocumentTypes.ALL) {
+            List<String> recent = prefs.getRecentTemplates(type);
+            if (!recent.isEmpty() && menu.getItemCount() > 0)
+                menu.addSeparator();
+            for (String path : recent)
+                menu.add(recentTemplate(prefs, type, path));
+        }
+        if (menu.getItemCount() == 0) {
             JMenuItem none = new JMenuItem(I18n.t("menu.wizards.recent.none"));
             none.setEnabled(false);
             menu.add(none);
-            return;
-        }
-        for (String path : recent) {
-            final Path file = Path.of(path);
-            JMenuItem item = new JMenuItem(file.getFileName() == null ? path : file.getFileName().toString());
-            item.setToolTipText(path);
-            if (!Files.isRegularFile(file))
-                item.setForeground(UIManager.getColor("MenuItem.disabledForeground"));
-            item.addActionListener(e -> {
-                if (Files.isRegularFile(file)) {
-                    com.bw.pdfixit.ui.template.LayoutEditorDialog.edit(SwingUtilities.getWindowAncestor(this), file);
-                } else {
-                    Preferences.getInstance().removeRecentTemplate(path);
-                    JOptionPane.showMessageDialog(this, I18n.t("menu.wizards.recent.missing", path),
-                            I18n.t("menu.wizards"), JOptionPane.WARNING_MESSAGE);
-                }
-            });
-            menu.add(item);
         }
     }
 
+    private JMenuItem recentTemplate(Preferences prefs, com.bw.pdfixit.template.DocumentType type, String path) {
+        final Path file = Path.of(path);
+        JMenuItem item = new JMenuItem(file.getFileName() == null ? path : file.getFileName().toString());
+        item.setToolTipText(path);
+        if (!Files.isRegularFile(file))
+            item.setForeground(UIManager.getColor("MenuItem.disabledForeground"));
+        item.addActionListener(e -> {
+            if (Files.isRegularFile(file)) {
+                com.bw.pdfixit.ui.template.LayoutEditorDialog.edit(SwingUtilities.getWindowAncestor(this), file);
+            } else {
+                prefs.removeRecentTemplate(type, path);
+                JOptionPane.showMessageDialog(this, I18n.t("menu.wizards.recent.missing", path),
+                        I18n.t("menu.wizards"), JOptionPane.WARNING_MESSAGE);
+            }
+        });
+        return item;
+    }
+
     /**
-     * The cards of the start page: the wizards, then the layout editor.
+     * The cards of the start page: the wizards, then a new template.
      */
     private List<StartPage.Card> startCards() {
         List<StartPage.Card> cards = new ArrayList<>();
         for (Wizard wizard : Wizards.ALL)
             cards.add(new StartPage.Card(wizard.title(), wizard.description(), wizard.icon(), () -> wizard.start(this)));
-        cards.add(new StartPage.Card(I18n.t("start.layout"), I18n.t("menu.wizards.layout.tip"), "svg/card-layout",
-                () -> com.bw.pdfixit.ui.template.LayoutEditorDialog.chooseAndEdit(SwingUtilities.getWindowAncestor(this))));
+        cards.add(new StartPage.Card(I18n.t("start.layout"), I18n.t("menu.wizards.newTemplate.tip"), "svg/card-layout",
+                () -> com.bw.pdfixit.ui.template.LayoutEditorDialog.create(SwingUtilities.getWindowAncestor(this), (com.bw.pdfixit.template.DocumentType) null)));
         return cards;
+    }
+
+    @Override
+    public Window window() {
+        return SwingUtilities.getWindowAncestor(this);
+    }
+
+    /**
+     * The global presets, the same for sellers and buyers.
+     */
+    @Override
+    public Path partiesFile(Role role) {
+        return InvoiceData.partiesFile();
+    }
+
+    /**
+     * Nothing to add: the user types the number.
+     */
+    @Override
+    public void prepareInvoice(InvoiceData data) {
     }
 
     /**
@@ -1598,10 +1700,25 @@ public class UI extends JPanel {
      *
      * @return False if the user declined to replace the current document, nothing happened then.
      */
+    @Override
     public boolean openGenerated(byte[] pdf) {
         if (!confirmInvoiceDiscard(I18n.t("ui.confirm.load")) || !confirmDiscard(I18n.t("ui.confirm.load")))
             return false;
-        adopt(new Carry(pdf, true));
+        adopt(new Carry(pdf, true, null, null, Frame.NORMAL));
+        return true;
+    }
+
+    /**
+     * Opens a PDF file in the window, e.g. from a list of a wizard. The same questions as for loading a file are
+     * asked first. The folder is not remembered as the one to load from.
+     *
+     * @return False if the user declined to replace the current document, nothing happened then.
+     */
+    @Override
+    public boolean openFile(Path file) {
+        if (!confirmInvoiceDiscard(I18n.t("ui.confirm.load")) || !confirmDiscard(I18n.t("ui.confirm.load")))
+            return false;
+        selectPdf(file.toFile(), false);
         return true;
     }
 
@@ -1659,7 +1776,7 @@ public class UI extends JPanel {
     protected String[] passwordsForSave() {
         if (pdfaMode())
             return new String[]{"", ""};
-        return new String[]{ownerPasswordField.getText().trim(), userPasswordField.getText().trim()};
+        return new String[]{ownerPasswordField.password().trim(), userPasswordField.password().trim()};
     }
 
     /**
@@ -1745,8 +1862,8 @@ public class UI extends JPanel {
         var prefs = Preferences.getInstance();
         prefs.set(Preferences.USER_PREF_SIG_ENABLED, this.sign.isSelected());
         if (prefs.getBoolean(Preferences.USER_PREF_STORE_PASSWORDS, false)) {
-            prefs.set(Preferences.USER_PREF_OWNER_PASSWORD, this.ownerPasswordField.getText().trim());
-            prefs.set(Preferences.USER_PREF_USER_PASSWORD, this.userPasswordField.getText().trim());
+            prefs.set(Preferences.USER_PREF_OWNER_PASSWORD, this.ownerPasswordField.password().trim());
+            prefs.set(Preferences.USER_PREF_USER_PASSWORD, this.userPasswordField.password().trim());
             prefs.set(Preferences.USER_PREF_SIG_PASSWORD, new String(this.signaturePasswordField.getPassword()));
         } else {
             prefs.remove(Preferences.USER_PREF_OWNER_PASSWORD);
@@ -1761,7 +1878,7 @@ public class UI extends JPanel {
     protected synchronized void load(Path file, MergeOptions mo, Consumer<PDDocument> r) {
         documentProxy.ensuredNotClosed();
         synchronized (this) {
-            String pw = ownerPasswordField.getText().trim();
+            String pw = ownerPasswordField.password().trim();
             if (pw.isEmpty())
                 pw = null;
 
@@ -1801,51 +1918,83 @@ public class UI extends JPanel {
     private JMenu createLanguageMenu() {
         JMenu menu = new JMenu(I18n.t("menu.language"));
         ButtonGroup group = new ButtonGroup();
-        String current = I18n.getPreferredLanguage();
         List<String> codes = new ArrayList<>();
         codes.add(I18n.SYSTEM);
         codes.addAll(I18n.availableLanguages());
+        Map<String, JRadioButtonMenuItem> items = new HashMap<>();
         for (String code : codes) {
             // Language names are shown in their own language, so they can be found even if the language is unknown.
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(
                     code.equals(I18n.SYSTEM) ? I18n.t("menu.language.system") : I18n.languageName(code));
-            item.setSelected(code.equals(current));
             item.addActionListener(e -> changeLanguage(code));
             group.add(item);
             menu.add(item);
+            items.put(code, item);
         }
+        // The choice may have been made in another window.
+        menu.addMenuListener(new javax.swing.event.MenuListener() {
+            @Override
+            public void menuSelected(javax.swing.event.MenuEvent e) {
+                JRadioButtonMenuItem item = items.get(I18n.getPreferredLanguage());
+                if (item != null)
+                    item.setSelected(true);
+            }
+
+            @Override
+            public void menuDeselected(javax.swing.event.MenuEvent e) {
+            }
+
+            @Override
+            public void menuCanceled(javax.swing.event.MenuEvent e) {
+            }
+        });
         return menu;
     }
 
+    /**
+     * Stores the language and offers to create the windows anew in it. Chosen again while it waits for a restart, it
+     * is offered again. While a dialog is open (e.g. a letter, whose text would be lost), only later is offered.
+     */
     private void changeLanguage(String code) {
-        if (code.equals(I18n.getPreferredLanguage()))
-            return;
         I18n.setPreferredLanguage(code);
-        Object[] options = {I18n.t("language.restart.now"), I18n.t("language.restart.later")};
-        int choice = JOptionPane.showOptionDialog(this, I18n.t("language.restart.message"),
+        if (I18n.isActive(code))
+            return;
+        boolean dialogOpen = false;
+        for (Window w : Window.getWindows())
+            if (w instanceof Dialog && w.isShowing())
+                dialogOpen = true;
+        Object[] options = dialogOpen ? new Object[]{I18n.t("language.restart.later")}
+                : new Object[]{I18n.t("language.restart.now"), I18n.t("language.restart.later")};
+        int choice = JOptionPane.showOptionDialog(this,
+                I18n.t(dialogOpen ? "language.restart.closeDialogs" : "language.restart.message"),
                 I18n.t("language.restart.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE,
                 null, options, options[0]);
-        if (choice != 0)
+        if (dialogOpen || choice != 0)
             return;
         restartUI(I18n.t("language.restart.title"));
     }
 
     /**
-     * Creates the user interface anew. The document, with its unwritten changes, is carried over.
+     * Creates all windows anew: each PDF window keeps its document with its unwritten changes, its place and its size;
+     * the Invoice Manager keeps its business (see {@link Main#restartUI}).
      *
      * @param title The title of an error message.
      */
     private void restartUI(String title) {
-        final Carry carry;
-        try {
-            carry = capture();
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(this, I18n.t("common.errorPrefix", e.getMessage()),
-                    title, JOptionPane.ERROR_MESSAGE);
-            return;
+        List<UI> uis = openUIs();
+        List<Carry> carries = new ArrayList<>();
+        for (UI ui : uis) {
+            try {
+                carries.add(ui.capture());
+            } catch (Exception e) {
+                JOptionPane.showMessageDialog(this, I18n.t("common.errorPrefix", e.getMessage()),
+                        title, JOptionPane.ERROR_MESSAGE);
+                return;
+            }
         }
-        shutdown();
-        Main.restartUI(carry);
+        for (UI ui : uis)
+            ui.shutdown();
+        Main.restartUI(carries);
     }
 
     /**
@@ -1853,23 +2002,25 @@ public class UI extends JPanel {
      *
      * @param pdf      The effective document, or null if there is none.
      * @param modified True if the document has unwritten changes.
+     * @param name     The file name of the document for the title, or null.
+     * @param bounds   Place and size of the window, or null for the ones of the preferences.
+     * @param state    The state of the window, e.g. {@link Frame#MAXIMIZED_BOTH}.
      */
-    public record Carry(byte[] pdf, boolean modified) {
+    public record Carry(byte[] pdf, boolean modified, String name, Rectangle bounds, int state) {
     }
 
     /**
-     * Takes the document of this user interface.
-     *
-     * @return The state, or null if there is no document.
+     * Takes the document and the window of this user interface.
      */
     private Carry capture() throws IOException {
-        if (documentProxy == null || documentProxy.getDocument() == null)
-            return null;
-        return new Carry(documentProxy.getBytes(), documentProxy.isModified());
+        byte[] pdf = documentProxy == null || documentProxy.getDocument() == null ? null : documentProxy.getBytes();
+        return new Carry(pdf, pdf != null && documentProxy.isModified(), documentName, frame.getBounds(),
+                frame.getExtendedState());
     }
 
     /**
-     * Releases the resources of this user interface and closes its window.
+     * Releases the resources of this user interface and closes its window. It doesn't end the program, see
+     * {@link #exitIfNoWindow()}.
      */
     private void shutdown() {
         // The new window gets the size of this one.
@@ -1886,7 +2037,10 @@ public class UI extends JPanel {
         if (imageExtractorDialog != null)
             imageExtractorDialog.dispose();
         // Also closes the dialogs that belong to the window.
-        mainWindow.dispose();
+        frame.dispose();
+        --openWindows;
+        if (lastActive == this)
+            lastActive = null;
     }
 
     /**
@@ -1897,6 +2051,8 @@ public class UI extends JPanel {
             final Path tmp = Files.createTempFile("PDFixit-", ".pdf");
             Files.write(tmp, carry.pdf());
             selectPdf(tmp.toFile(), false);
+            // Not the name of the vehicle.
+            setDocumentName(carry.name());
             documentProxy.addDocumentConsumer(new DocumentProxy.DocumentConsumer() {
                 private boolean done;
 
@@ -2207,6 +2363,7 @@ public class UI extends JPanel {
         deleteButton.setEnabled(enabled);
         renderToImageButton.setEnabled(enabled);
         redactButton.setEnabled(enabled);
+        qrButton.setEnabled(enabled);
         rotateClockwiseButton.setEnabled(enabled);
         exportImages.setEnabled(enabled);
         updatePageCounter();
@@ -2322,8 +2479,8 @@ public class UI extends JPanel {
             if (busy) {
                 // The main window and the windows it owns (e.g. the invoice window).
                 List<Window> windows = new ArrayList<>();
-                windows.add(UI.mainWindow);
-                windows.addAll(List.of(UI.mainWindow.getOwnedWindows()));
+                windows.add(frame);
+                windows.addAll(List.of(frame.getOwnedWindows()));
                 for (Window w : windows) {
                     if (!w.isShowing() || !(w instanceof RootPaneContainer rpc))
                         continue;
@@ -2334,7 +2491,7 @@ public class UI extends JPanel {
                     glassPane.addKeyListener(busyKeyAdapter);
                     busyWindows.add(w);
                 }
-                UI.mainWindow.getGlassPane().requestFocusInWindow();
+                frame.getGlassPane().requestFocusInWindow();
             } else {
                 for (Window w : busyWindows) {
                     w.setCursor(Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR));
@@ -2398,6 +2555,7 @@ public class UI extends JPanel {
             documentProxy.close();
         }
         documentProxy = null;
+        setDocumentName(selectedFile == null ? null : selectedFile.getName());
         pages.clear();
         ((java.awt.CardLayout) pagesCards.getLayout()).show(pagesCards, selectedFile == null ? CARD_START : CARD_PAGES);
         // The errors belong to the old document.
@@ -3051,20 +3209,20 @@ public class UI extends JPanel {
     }
 
     /**
-     * Opens the manual (the README as PDF, which lies beside the jar) in the PDF viewer of the system.
+     * Opens the manual (an HTML page beside the jar) in the browser.
      */
     private void openManual() {
-        java.nio.file.Path pdf = Manual.find();
-        if (pdf == null) {
+        java.nio.file.Path page = Manual.find();
+        if (page == null) {
             toaster.toast(ToastType.ERROR, 10000, I18n.t("toast.manualMissing"));
             return;
         }
         try {
             Desktop desktop = Desktop.isDesktopSupported() ? Desktop.getDesktop() : null;
-            if (desktop != null && desktop.isSupported(Desktop.Action.OPEN)) {
-                desktop.open(pdf.toFile());
+            if (desktop != null && desktop.isSupported(Desktop.Action.BROWSE)) {
+                desktop.browse(page.toUri());
             } else {
-                toaster.toast(ToastType.INFO, 10000, I18n.t("toast.manualNoViewer"), pdf);
+                toaster.toast(ToastType.INFO, 10000, I18n.t("toast.manualNoViewer"), page);
             }
         } catch (Exception e) {
             toaster.toast(ToastType.ERROR, 10000, I18n.t("toast.manualFailed"), e.getMessage());
@@ -3087,7 +3245,7 @@ public class UI extends JPanel {
     }
 
     protected void updatePermissions() {
-        boolean rightsPossible = !pdfaMode && !ownerPasswordField.getText().trim().isEmpty();
+        boolean rightsPossible = !pdfaMode && !ownerPasswordField.password().trim().isEmpty();
         permissionsHint.setText(rightsPossible ? " " : I18n.t(pdfaMode ? "perm.hint.pdfa" : "perm.hint.password"));
         allowPrinting.setEnabled(rightsPossible);
         allowExtraction.setEnabled(rightsPossible);
@@ -3194,82 +3352,224 @@ public class UI extends JPanel {
     }
 
     /**
+     * Installs the fonts and the look and feel of the preferences, once for the program: PDFixit and the Invoice Manager call it
+     * before they make their window. On the event thread.
+     */
+    public static void setupLookAndFeel() {
+        if (lookAndFeelSet)
+            return;
+        lookAndFeelSet = true;
+        FlatInterFont.installLazy();
+        FlatJetBrainsMonoFont.installLazy();
+        // Not lazy: registered with Java at once, so the SVG pictures (jSVGIcon asks Java for its fonts) find Roboto.
+        FlatRobotoFont.install();
+        FlatRobotoMonoFont.installLazy();
+        if (SystemInfo.isLinux) {
+            JFrame.setDefaultLookAndFeelDecorated(true);
+            JDialog.setDefaultLookAndFeelDecorated(true);
+        }
+
+        String lafClassName = UI.getPref(Preferences.USER_PREF_LAF, Preferences.DEFAULT_LAF);
+        try {
+            UIManager.setLookAndFeel(lafClassName);
+        } catch (Exception e) {
+            System.err.println("Failed to set LAF " + lafClassName);
+        }
+        UIManager.put("Panel.arc", 8);
+    }
+
+    /**
+     * Opens files that another start of PDFixit handed over, see {@link InstanceLink}: always in a new window, the first
+     * file is opened, the others are appended. Without files the PDF window that was active last comes to the front,
+     * or a new one opens if none is. On the event dispatch thread.
+     */
+    static void openFromOtherStart(List<Path> files) {
+        UI last = lastActive != null ? lastActive : openUIs().stream().reduce((a, b) -> b).orElse(null);
+        if (!files.isEmpty() || last == null) {
+            createWindow(files, null);
+            return;
+        }
+        JFrame frame = last.frame;
+        if ((frame.getExtendedState() & Frame.ICONIFIED) != 0)
+            frame.setExtendedState(frame.getExtendedState() & ~Frame.ICONIFIED);
+        frame.toFront();
+        frame.requestFocus();
+    }
+
+    /**
+     * Opens a PDF in a new PDF window of the program, e.g. an invoice from the Invoice Manager. On the event dispatch thread.
+     */
+    public static void openWindow(Path file) {
+        createWindow(List.of(file), null);
+    }
+
+    /**
+     * The PDF windows that are open, in the order they were made. On the event dispatch thread.
+     */
+    static List<UI> openUIs() {
+        List<UI> uis = new ArrayList<>();
+        for (Window w : Window.getWindows())
+            if (w.isDisplayable() && w instanceof JFrame f && f.getContentPane() instanceof UI ui)
+                uis.add(ui);
+        return uis;
+    }
+
+    /**
+     * Asks each PDF window about its unsaved changes, before the program ends.
+     *
+     * @return True if the program may end.
+     */
+    private static boolean confirmExitAll() {
+        List<UI> uis = openUIs();
+        for (UI ui : uis) {
+            // The user sees which document the question is about.
+            if ((ui.frame.getExtendedState() & Frame.ICONIFIED) != 0)
+                ui.frame.setExtendedState(ui.frame.getExtendedState() & ~Frame.ICONIFIED);
+            ui.frame.toFront();
+            if (!ui.confirmExit())
+                return false;
+        }
+        for (UI ui : uis)
+            ui.saveWindowState();
+        return true;
+    }
+
+    /**
+     * Shows the name of the document in the title of the window.
+     */
+    private void setDocumentName(String name) {
+        documentName = name;
+        if (frame != null)
+            frame.setTitle(windowTitle(name));
+    }
+
+    private static String windowTitle(String documentName) {
+        return documentName == null ? AboutInfo.NAME + " – " + I18n.t("app.subtitle")
+                : documentName + " – " + AboutInfo.NAME;
+    }
+
+    /**
+     * The symbol of the program for the windows, null if it can't be made.
+     */
+    public static Image applicationIcon() {
+        try {
+            return new ShapeMultiResolutionImage(SVGConverter.convert(Main.class.getResourceAsStream("/icon.svg")));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
      * Creates the user interface.
      *
      * @param files Optional files.
      * @param carry Optional document of a user interface that was closed before. Replaces the files.
      */
     public static void createUI(List<Path> files, Carry carry) {
+        SwingUtilities.invokeLater(() -> createWindow(files, carry));
+    }
 
-        SwingUtilities.invokeLater(() -> {
+    /**
+     * A window of an app opens, a PDF window or the Invoice Manager: the program ends when the last one is closed, see
+     * {@link #windowClosed()}. On the event dispatch thread.
+     */
+    public static void windowOpened() {
+        ++openWindows;
+    }
 
-            FlatRobotoFont.installLazy();
-            if (SystemInfo.isLinux) {
-                JFrame.setDefaultLookAndFeelDecorated(true);
-                JDialog.setDefaultLookAndFeelDecorated(true);
-            }
+    /**
+     * A window of an app was closed: the program ends if it was the last one. On the event dispatch thread.
+     */
+    public static void windowClosed() {
+        --openWindows;
+        exitIfNoWindow();
+    }
 
-            String lafClassName = UI.getPref(Preferences.USER_PREF_LAF, Preferences.DEFAULT_LAF);
-            try {
-                UIManager.setLookAndFeel(lafClassName);
-            } catch (Exception e) {
-                System.err.println("Failed to set LAF " + lafClassName);
-            }
+    private static void exitIfNoWindow() {
+        if (openWindows <= 0)
+            System.exit(0);
+    }
 
-            UIManager.put("Panel.arc", 8);
-            UI ui = new UI();
+    /**
+     * Makes a PDF window, see {@link #createUI(List, Carry)}. On the event dispatch thread.
+     */
+    private static void createWindow(List<Path> files, Carry carry) {
+        setupLookAndFeel();
+        // A new window opens over the one that was active, a bit offset.
+        UI previous = lastActive;
+        UI ui = new UI();
+        windowOpened();
 
-            UI.mainWindow = new JFrame(AboutInfo.NAME + " – " + I18n.t("app.subtitle"));
-
-            try {
-                ShapeMultiResolutionImage icon = new ShapeMultiResolutionImage(
-                        SVGConverter.convert(Main.class.getResourceAsStream("/icon.svg"))
-                );
-                UI.mainWindow.setIconImage(icon);
-            } catch (Exception ignored) {
-            }
-            // The window closes in confirmExit(), which may ask to save first.
-            UI.mainWindow.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-            UI.mainWindow.addWindowListener(new java.awt.event.WindowAdapter() {
-                @Override
-                public void windowClosing(java.awt.event.WindowEvent e) {
-                    if (ui.confirmExit()) {
-                        ui.saveWindowState();
-                        System.exit(0);
-                    }
+        JFrame frame = new JFrame(windowTitle(null));
+        ui.frame = frame;
+        Image icon = applicationIcon();
+        if (icon != null)
+            frame.setIconImage(icon);
+        // The window closes in confirmExit(), which may ask to save first.
+        frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        frame.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                if (ui.confirmExit()) {
+                    // Only this window: other windows may still be open in the program.
+                    ui.shutdown();
+                    exitIfNoWindow();
                 }
-            });
+            }
 
-            // System quit (e.g. Cmd+Q on macOS, Dock menu) bypasses windowClosing.
+            @Override
+            public void windowActivated(java.awt.event.WindowEvent e) {
+                lastActive = ui;
+            }
+        });
+
+        // System quit (e.g. Cmd+Q on macOS, Dock menu) bypasses windowClosing. One handler for all windows.
+        if (!quitHandlerSet) {
+            quitHandlerSet = true;
             try {
                 if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_QUIT_HANDLER))
                     Desktop.getDesktop().setQuitHandler((e, response) -> {
-                        if (ui.confirmExit()) {
-                            ui.saveWindowState();
+                        if (confirmExitAll())
                             response.performQuit();
-                        } else
+                        else
                             response.cancelQuit();
                     });
             } catch (Exception ex) {
                 Log.error("Cannot install quit handler: %s", ex.getMessage());
             }
+        }
 
-            UI.mainWindow.setJMenuBar(ui.getMenu());
-            UI.mainWindow.setContentPane(ui);
-            UI.mainWindow.pack();
-            ui.updateMinimumWindowSize();
-            ui.applyWindowState(UI.mainWindow);
-            UI.mainWindow.setVisible(true);
+        frame.setJMenuBar(ui.getMenu());
+        frame.setContentPane(ui);
+        frame.pack();
+        ui.updateMinimumWindowSize();
+        ui.applyWindowState(frame);
+        if (carry != null && carry.bounds() != null) {
+            // Created anew (e.g. after a change of the language): where it was.
+            frame.setBounds(carry.bounds());
+            frame.setExtendedState(carry.state());
+        } else if (previous != null && previous.frame.isShowing()
+                && (frame.getExtendedState() & Frame.MAXIMIZED_BOTH) == 0) {
+            Point location = previous.frame.getLocation();
+            location.translate(30, 30);
+            Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            if (location.x + frame.getWidth() > usable.x + usable.width
+                    || location.y + frame.getHeight() > usable.y + usable.height)
+                location = usable.getLocation();
+            frame.setLocation(location);
+        }
+        frame.setVisible(true);
 
-            if (carry != null && carry.pdf() != null) {
-                ui.adopt(carry);
-            } else if (!files.isEmpty()) {
-                MergeOptions mo = new MergeOptions();
-                ui.selectPdf(files.get(0).toFile());
-                for (int i = 1; i < files.size(); ++i)
-                    ui.appendPdf(files.get(i).toFile(), mo);
-            }
-        });
+        if (carry != null && carry.pdf() != null) {
+            ui.adopt(carry);
+        } else if (!files.isEmpty()) {
+            MergeOptions mo = new MergeOptions();
+            ui.selectPdf(files.get(0).toFile());
+            for (int i = 1; i < files.size(); ++i)
+                ui.appendPdf(files.get(i).toFile(), mo);
+        }
+        // Requests of other starts that came while the program was starting.
+        InstanceLink.ready();
     }
 
 }

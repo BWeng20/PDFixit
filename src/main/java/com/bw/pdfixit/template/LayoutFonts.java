@@ -4,6 +4,7 @@ import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.fonts.FontSource;
 import com.bw.pdfixit.fonts.ImportedFont;
 import com.bw.pdfixit.fonts.PdfFontEmbedder;
+import com.bw.pdfixit.template.model.Layout;
 import org.apache.fontbox.ttf.TrueTypeFont;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.font.PDFont;

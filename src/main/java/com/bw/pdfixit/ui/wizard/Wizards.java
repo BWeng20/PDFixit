@@ -1,6 +1,8 @@
 package com.bw.pdfixit.ui.wizard;
 
 import com.bw.pdfixit.ui.invoice.EInvoiceWizard;
+import com.bw.pdfixit.ui.invoicelist.InvoiceListWizard;
+import com.bw.pdfixit.ui.letter.LetterWizard;
 
 import java.util.List;
 
@@ -9,7 +11,7 @@ import java.util.List;
  */
 public final class Wizards {
 
-    public static final List<Wizard> ALL = List.of(new EInvoiceWizard());
+    public static final List<Wizard> ALL = List.of(new EInvoiceWizard(), new LetterWizard(), new InvoiceListWizard());
 
     private Wizards() {
     }

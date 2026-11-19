@@ -49,7 +49,7 @@ public final class RoundSvgButton extends JButton {
      * The diameter of the buttons for the previous and the next page, around the {@link PageCounter}. They are
      * smaller than the page tools: they belong to the counter and don't change the document.
      */
-    static final double NAVIGATION_SIZE_IN_FONT_HEIGHTS = 1.5;
+    public static final double NAVIGATION_SIZE_IN_FONT_HEIGHTS = 1.5;
     /**
      * The diameter of a help button beside the title of a box, see {@link BadgedBox}. It is not higher than the title.
      */

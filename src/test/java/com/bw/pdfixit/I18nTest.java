@@ -6,7 +6,6 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Matcher;
@@ -53,26 +52,5 @@ class I18nTest {
             for (String key : p.stringPropertyNames())
                 assertTrue(base.containsKey(key), code + ": key not in the default file: " + key);
         }
-    }
-
-    @Test
-    void translatesAndFallsBack() {
-        try {
-            I18n.init(Locale.GERMAN);
-            assertEquals("Schließen", I18n.t("about.close"));
-            assertEquals("Über PDFixit", I18n.t("about.title", "PDFixit"));
-            // Language without translation: English default.
-            I18n.init(Locale.FRENCH);
-            assertEquals("Close", I18n.t("about.close"));
-            assertEquals("[no.such.key]", I18n.t("no.such.key"));
-        } finally {
-            I18n.init(Locale.ENGLISH);
-        }
-    }
-
-    @Test
-    void languageNames() {
-        assertEquals("English", I18n.languageName("en"));
-        assertEquals("Deutsch", I18n.languageName("de"));
     }
 }

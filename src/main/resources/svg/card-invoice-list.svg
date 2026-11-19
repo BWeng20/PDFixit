@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+    <!-- Card "Invoice Overview": more invoices behind a list with names and amounts, and the total below. -->
+    <rect x="15" y="4" width="25" height="32" rx="1" fill="#E4E9EF" stroke="#6B7785" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="8" y="11" width="27" height="33" rx="1" fill="#FFFFFF" stroke="#6B7785" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="12" y="15" width="19" height="3" rx="1" fill="#4A7FC1"/>
+    <rect x="12" y="21" width="10" height="2" rx="1" fill="#9AA6B4"/>
+    <rect x="25" y="21" width="6" height="2" rx="1" fill="#9AA6B4"/>
+    <rect x="12" y="26" width="10" height="2" rx="1" fill="#9AA6B4"/>
+    <rect x="25" y="26" width="6" height="2" rx="1" fill="#9AA6B4"/>
+    <rect x="12" y="31" width="10" height="2" rx="1" fill="#9AA6B4"/>
+    <rect x="25" y="31" width="6" height="2" rx="1" fill="#9AA6B4"/>
+    <rect x="12" y="36" width="19" height="1.5" rx="0.75" fill="#2E9C94"/>
+    <rect x="22" y="39" width="9" height="2.5" rx="1" fill="#2E9C94"/>
+</svg>

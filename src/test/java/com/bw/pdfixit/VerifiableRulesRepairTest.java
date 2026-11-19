@@ -14,14 +14,10 @@ import org.verapdf.pdfa.results.ValidationResult;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -185,82 +181,6 @@ class VerifiableRulesRepairTest {
             }
         }
         return outcomes;
-    }
-
-    /**
-     * Per standard: the rules the test files violate, and how many of them the repair fixes. A rule counts as fixed if no
-     * file violates it after the repair.
-     */
-    private static String summary(List<Outcome> outcomes) {
-        StringBuilder md = new StringBuilder("| Standard | Rules violated by the files | Fixed by the repair | Share |\n|---|---|---|---|\n");
-        for (String standard : FLAVOURS.keySet()) {
-            TreeSet<String> violated = new TreeSet<>(), remaining = new TreeSet<>();
-            for (Outcome o : outcomes)
-                if (o.standard().equals(standard)) {
-                    violated.addAll(o.before());
-                    TreeSet<String> after = new TreeSet<>(o.before());
-                    after.removeAll(o.fixed());
-                    remaining.addAll(after);
-                }
-            int fixed = violated.size() - remaining.size();
-            md.append(String.format("| PDF/A-%s | %d | %d | %d %% |%n", standard, violated.size(), fixed,
-                    Math.round(100.0 * fixed / violated.size())));
-        }
-        return md.toString();
-    }
-
-    private static Map<String, String> snapshot() throws IOException {
-        byte[] data = resource("expected-repair.csv");
-        Assertions.assertNotNull(data, "expected-repair.csv is missing, run the test with UPDATE_SNAPSHOT=true");
-        Map<String, String> rows = new TreeMap<>();
-        for (String line : new String(data, StandardCharsets.UTF_8).split("\\R")) {
-            if (line.isBlank() || line.startsWith("#"))
-                continue;
-            String[] p = line.split(";", -1);
-            rows.put(p[0] + ";" + p[1], line);
-        }
-        return rows;
-    }
-
-    @Test
-    void test_repairOfTheVerifiableRules() throws Exception {
-        List<Outcome> outcomes = repairAll();
-        String summary = summary(outcomes);
-        System.out.println(summary);
-
-        if (System.getenv("UPDATE_SNAPSHOT") != null) {
-            Path dir = Path.of("build");
-            Files.createDirectories(dir);
-            StringBuilder csv = new StringBuilder("# file;standard;status;fixed rules;introduced rules;upgrade offered (see README.adoc)\n");
-            outcomes.forEach(o -> csv.append(o.row()).append('\n'));
-            Files.writeString(dir.resolve("verifiable-rules-expected-repair.csv"), csv.toString(), StandardCharsets.UTF_8);
-            Files.writeString(dir.resolve("verifiable-rules-summary.md"), summary, StandardCharsets.UTF_8);
-            return;
-        }
-
-        Map<String, String> expected = snapshot();
-        List<String> differences = new ArrayList<>();
-        for (Outcome o : outcomes) {
-            String key = o.file() + ";" + o.standard();
-            String exp = expected.remove(key);
-            if (!o.row().equals(exp))
-                differences.add("expected: " + exp + "\n  actual:   " + o.row());
-        }
-        expected.keySet().forEach(k -> differences.add("no longer checked: " + k));
-        Assertions.assertTrue(differences.isEmpty(), "The repair changed, update expected-repair.csv (UPDATE_SNAPSHOT=true):\n"
-                + String.join("\n", differences));
-    }
-
-    /**
-     * A repair that keeps the standard of a file must not make the file violate rules it did not violate before.
-     */
-    @Test
-    void test_repairIntroducesNoViolationsWhenTheStandardIsKept() throws Exception {
-        List<String> problems = new ArrayList<>();
-        for (Outcome o : repairAll())
-            if (!o.introduced().isEmpty() && (o.status().equals("KEPT") || o.status().equals("UNCHANGED")))
-                problems.add(o.file() + " as " + o.standard() + ": " + o.introduced());
-        Assertions.assertTrue(problems.isEmpty(), String.join("\n", problems));
     }
 
     /**

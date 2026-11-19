@@ -3,6 +3,7 @@ package com.bw.pdfixit.template;
 import com.bw.pdfixit.PdfStandard;
 import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.PdfTagger;
+import com.bw.pdfixit.template.model.Rect;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdfwriter.compress.CompressParameters;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -161,76 +162,6 @@ public final class TestTemplates {
     }
 
     /**
-     * A one-page letterhead with a font that can't be embedded (ZapfDingbats has no substitute).
-     */
-    public static byte[] withDingbats() throws IOException {
-        try (PDDocument doc = new PDDocument()) {
-            PDPage page = new PDPage(PDRectangle.A4);
-            doc.addPage(page);
-            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
-                cs.beginText();
-                cs.setFont(new PDType1Font(Standard14Fonts.FontName.ZAPF_DINGBATS), 12);
-                cs.newLineAtOffset(mm(20), top(page, 280));
-                cs.showText("✁✂");
-                cs.endText();
-            }
-            return save(doc);
-        }
-    }
-
-    /**
-     * A CMYK ICC profile of the machine (Windows), null if there is none. No profile is bundled with the tests.
-     */
-    public static java.nio.file.Path cmykProfile() {
-        java.nio.file.Path p = java.nio.file.Path.of("C:/Windows/System32/spool/drivers/color/RSWOP.icm");
-        return java.nio.file.Files.isRegularFile(p) ? p : null;
-    }
-
-    /**
-     * A one-page PDF/A-3b letterhead with a CMYK output intent (as from a print shop), only grey and CMYK colours.
-     */
-    public static byte[] cmykLetterhead(java.nio.file.Path profile) throws Exception {
-        try (PDDocument doc = new PDDocument()) {
-            PDPage page = new PDPage(PDRectangle.A4);
-            doc.addPage(page);
-            PDFont tinos;
-            try (InputStream is = TestTemplates.class.getResourceAsStream("/fonts/Tinos-Regular.ttf")) {
-                tinos = PDTrueTypeFont.load(doc, is, WinAnsiEncoding.INSTANCE);
-            }
-            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
-                cs.beginText();
-                cs.setFont(tinos, 14);
-                cs.setNonStrokingColor(0.8f, 0.1f, 0.6f, 0.1f);
-                cs.newLineAtOffset(mm(140), top(page, 20));
-                cs.showText("Kelomi");
-                cs.endText();
-                cs.setStrokingColor(0f, 0.5f, 0.3f, 0.2f);
-                cs.moveTo(mm(20), mm(14));
-                cs.lineTo(mm(190), mm(14));
-                cs.stroke();
-            }
-            var xmp = org.apache.xmpbox.XMPMetadata.createXMPMetadata();
-            var id = xmp.createAndAddPDFAIdentificationSchema();
-            id.setPart(3);
-            id.setConformance("B");
-            ByteArrayOutputStream xmpBytes = new ByteArrayOutputStream();
-            new org.apache.xmpbox.xml.XmpSerializer().serialize(xmp, xmpBytes, true);
-            var metadata = new org.apache.pdfbox.pdmodel.common.PDMetadata(doc);
-            metadata.importXMPMetadata(xmpBytes.toByteArray());
-            doc.getDocumentCatalog().setMetadata(metadata);
-            try (InputStream icc = java.nio.file.Files.newInputStream(profile)) {
-                var intent = new org.apache.pdfbox.pdmodel.graphics.color.PDOutputIntent(doc, icc);
-                intent.setInfo("U.S. Web Coated (SWOP) v2");
-                intent.setOutputCondition("U.S. Web Coated (SWOP) v2");
-                intent.setOutputConditionIdentifier("CGATS TR 001");
-                intent.setRegistryName("http://www.color.org");
-                doc.getDocumentCatalog().addOutputIntent(intent);
-            }
-            return save(doc);
-        }
-    }
-
-    /**
      * A one-page A4 letterhead that is displayed rotated by the angle (the page itself is portrait), with the sender
      * block as in {@link #letterhead}, written in the coordinates of the unrotated page.
      */
@@ -267,6 +198,26 @@ public final class TestTemplates {
         g.dispose();
         ByteArrayOutputStream os = new ByteArrayOutputStream();
         javax.imageio.ImageIO.write(img, "jpeg", os);
+        return os.toByteArray();
+    }
+
+    /**
+     * A picture with four quarters of 100 x 50 pixels: red and green above blue and black.
+     *
+     * @param format "png" or "jpeg".
+     */
+    static byte[] quarters(String format, int imageType) throws IOException {
+        BufferedImage img = new BufferedImage(200, 100, imageType);
+        Graphics2D g = img.createGraphics();
+        Color[] colors = {Color.RED, Color.GREEN, Color.BLUE, Color.BLACK};
+        for (int i = 0; i < 4; ++i) {
+            g.setColor(colors[i]);
+            g.fillRect(i % 2 * 100, i / 2 * 50, 100, 50);
+        }
+        g.dispose();
+        ByteArrayOutputStream os = new ByteArrayOutputStream();
+        if (!javax.imageio.ImageIO.write(img, format, os))
+            throw new IOException("no writer for " + format);
         return os.toByteArray();
     }
 

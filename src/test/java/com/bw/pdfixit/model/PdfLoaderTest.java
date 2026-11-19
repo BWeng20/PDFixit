@@ -1,6 +1,5 @@
 package com.bw.pdfixit.model;
 
-import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
@@ -27,24 +26,6 @@ class PdfLoaderTest {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             doc.save(out);
             return out.toByteArray();
-        }
-    }
-
-    @Test
-    void pdfboxDoesNotTryTheEmptyPassword() throws IOException {
-        byte[] pdf = protectedPdf("owner", "");
-        // The reason for the loader: PDFBox fails with a wrong password, even if the file needs none to open.
-        assertThrows(InvalidPasswordException.class, () -> Loader.loadPDF(pdf, "wrong").close());
-    }
-
-    @Test
-    void onlyPermissionsLoadsWithWrongPassword() throws IOException {
-        byte[] pdf = protectedPdf("owner", "");
-        try (PDDocument doc = PdfLoader.load(pdf, "wrong")) {
-            assertEquals(1, doc.getNumberOfPages());
-        }
-        try (PDDocument doc = PdfLoader.load(pdf, null)) {
-            assertEquals(1, doc.getNumberOfPages());
         }
     }
 

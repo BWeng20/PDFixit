@@ -8,7 +8,9 @@ import com.bw.pdfixit.invoice.Role;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.text.JTextComponent;
 import java.awt.Component;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -67,6 +69,11 @@ final class InvoiceFields {
     private final List<Runnable> profileUpdaters = new ArrayList<>();
     private boolean reloading;
     private PresetChooser sellerPresets;
+    private PresetChooser buyerPresets;
+    /**
+     * It may change with the issue date. Null if the field wasn't made.
+     */
+    private DateField dueDateField;
 
     /**
      * A field and how to read its value, to mark it if the value differs from the one when the editor was opened.
@@ -94,11 +101,21 @@ final class InvoiceFields {
     private boolean originalsKnown;
 
     /**
-     * @param data     The invoice.
-     * @param onChange Called after the user changed a value of a field.
+     * The presets of the sellers and of the buyers, e.g. both {@link InvoiceData#partiesFile()}.
      */
-    InvoiceFields(InvoiceData data, Runnable onChange) {
+    private final Path sellersFile;
+    private final Path buyersFile;
+
+    /**
+     * @param data        The invoice.
+     * @param sellersFile The presets of the sellers, e.g. {@link InvoiceData#partiesFile()}.
+     * @param buyersFile  The presets of the buyers, may be the same file.
+     * @param onChange    Called after the user changed a value of a field.
+     */
+    InvoiceFields(InvoiceData data, Path sellersFile, Path buyersFile, Runnable onChange) {
         this.data = data;
+        this.sellersFile = sellersFile;
+        this.buyersFile = buyersFile;
         this.onChange = onChange;
     }
 
@@ -157,7 +174,26 @@ final class InvoiceFields {
     }
 
     DateField issueDate() {
-        return TermHelp.apply(date(() -> data.issueDate, v -> data.issueDate = v, I18n.t("invoice.issueDate")), "BT-2");
+        return TermHelp.apply(date(() -> data.issueDate, v -> {
+            data.issueDate = v;
+            if (data.updateDueDate())
+                showDueDate();
+        }, I18n.t("invoice.issueDate")), "BT-2");
+    }
+
+    /**
+     * Only the due date: the user is typing in another field.
+     */
+    private void showDueDate() {
+        if (dueDateField == null)
+            return;
+        reloading = true;
+        try {
+            dueDateField.setDate(data.dueDate);
+            invalid.remove(dueDateField);
+        } finally {
+            reloading = false;
+        }
     }
 
     DateField deliveryDate() {
@@ -184,24 +220,57 @@ final class InvoiceFields {
         return TermHelp.apply(reference, "BT-10");
     }
 
-    JTextField note() {
-        return restrict(TermHelp.apply(text(() -> data.note, 14, v -> data.note = v), "BT-22"), InvoiceData.Field.NOTE);
+    LinesField note() {
+        LinesField note = lines(() -> data.note, v -> {
+            data.note = v;
+            emptied(v, InvoiceData.TemplateText.NOTE);
+        });
+        profileUpdaters.add(() -> note.setPlaceholder(data.noteText()));
+        return restrict(TermHelp.apply(note, "BT-22"), InvoiceData.Field.NOTE);
     }
 
-    JTextField vatExemptionReason() {
-        JTextField exemption = text(() -> data.vatExemptionReason, 14, v -> data.vatExemptionReason = v);
+    LinesField vatExemptionReason() {
+        LinesField exemption = lines(() -> data.vatExemptionReason, v -> data.vatExemptionReason = v);
         exemption.setToolTipText(I18n.t("editor.exemption.tip"));
         return TermHelp.apply(exemption, "BT-120");
     }
 
     DateField dueDate() {
-        return restrict(TermHelp.apply(date(() -> data.dueDate, v -> data.dueDate = v, I18n.t("invoice.dueDate")),
-                "BT-9"), InvoiceData.Field.PAYMENT);
+        dueDateField = restrict(TermHelp.apply(date(() -> data.dueDate, v -> data.dueDate = v,
+                I18n.t("invoice.dueDate")), "BT-9"), InvoiceData.Field.PAYMENT);
+        return dueDateField;
     }
 
-    JTextField paymentTerms() {
-        return restrict(TermHelp.apply(text(() -> data.paymentTerms, 14, v -> data.paymentTerms = v), "BT-20"),
-                InvoiceData.Field.PAYMENT);
+    LinesField paymentTerms() {
+        LinesField terms = lines(() -> data.paymentTerms, v -> {
+            data.paymentTerms = v;
+            emptied(v, InvoiceData.TemplateText.TERMS);
+        });
+        profileUpdaters.add(() -> terms.setPlaceholder(data.paymentTermsText()));
+        return restrict(TermHelp.apply(terms, "BT-20"), InvoiceData.Field.PAYMENT);
+    }
+
+    /**
+     * The remittance information (BT-83). Without one the template of the seller or the invoice number is used.
+     */
+    JTextField paymentReference() {
+        JTextField reference = text(() -> data.paymentReference, 14, v -> {
+            data.paymentReference = v;
+            emptied(v, InvoiceData.TemplateText.REFERENCE);
+        });
+        // In an empty field: which text is used instead, e.g. of a template of the seller.
+        profileUpdaters.add(() -> reference.putClientProperty("JTextField.placeholderText", data.remittance()));
+        reference.setToolTipText(I18n.t("editor.paymentReference.tip"));
+        return restrict(TermHelp.apply(reference, "BT-83"), InvoiceData.Field.PAYMENT);
+    }
+
+    /**
+     * Called when the user changed a text. If it is empty now, the template of the seller is used for it, also if the
+     * invoice was read.
+     */
+    private void emptied(String text, InvoiceData.TemplateText which) {
+        if (text.isBlank())
+            data.templateTexts.add(which);
     }
 
     /**
@@ -211,16 +280,20 @@ final class InvoiceFields {
     PartyPanel party(Role role) {
         Party party = role == Role.SELLER ? data.seller : data.buyer;
         PartyPanel[] panel = new PartyPanel[1];
-        PresetChooser chooser = new PresetChooser(role, party, () -> {
+        PresetChooser chooser = new PresetChooser(role, role == Role.SELLER ? sellersFile : buyersFile, party, () -> {
             panel[0].reload();
-            // A buyer may bring payment terms for the fields of the invoice that are still empty.
+            // The user wants this seller: its templates are used, also if the invoice was read.
+            if (role == Role.SELLER)
+                data.templateTexts.addAll(List.of(InvoiceData.TemplateText.values()));
+            // A buyer may bring payment terms, they replace empty ones and those of the buyer before.
             if (role == Role.BUYER && data.applyBuyerPaymentDefaults())
                 reload();
             changed();
         }, role == Role.BUYER ? data::takePaymentConditions : null);
         panel[0] = new PartyPanel(role == Role.SELLER, I18n.t("editor.preset"), chooser);
+        // Nothing is marked as changed before captureOriginals(), as for the other fields: the wizard makes a new
+        // invoice, there is nothing to compare with.
         panel[0].setParty(party);
-        panel[0].setBaseline(party.copy());
         panel[0].setOnChange(() -> {
             chooser.refreshButton();
             changed();
@@ -228,8 +301,16 @@ final class InvoiceFields {
         partyPanels.add(panel[0]);
         presetChoosers.add(chooser);
         profileUpdaters.add(() -> panel[0].setSupported(data::supports));
-        if (role == Role.SELLER)
+        if (role == Role.BUYER)
+            buyerPresets = chooser;
+        if (role == Role.SELLER) {
             sellerPresets = chooser;
+            // An invoice that doesn't use them is not changed.
+            chooser.setOnTemplates(() -> {
+                if (!data.templateTexts.isEmpty())
+                    changed();
+            });
+        }
         return panel[0];
     }
 
@@ -274,6 +355,15 @@ final class InvoiceFields {
      */
     void selectMatchingPresets() {
         presetChoosers.forEach(PresetChooser::selectMatching);
+    }
+
+    /**
+     * Uses the days until due of the preset that fits the buyer. Only for a new invoice that was started from an XML:
+     * an invoice that is edited is not changed. Call it after {@link #selectMatchingPresets()}.
+     */
+    void useMatchingBuyer() {
+        if (data.useBuyerPreset(buyerPresets == null ? null : buyerPresets.getSelected()))
+            showDueDate();
     }
 
     /**
@@ -363,6 +453,20 @@ final class InvoiceFields {
 
     private JTextField text(Supplier<String> getter, int columns, Consumer<String> setter) {
         JTextField f = track(new JTextField(columns), getter);
+        connect(f, getter, setter);
+        return f;
+    }
+
+    /**
+     * A field for a text that can have several lines. A normal one would replace the line breaks by blanks.
+     */
+    private LinesField lines(Supplier<String> getter, Consumer<String> setter) {
+        LinesField f = track(new LinesField(14), getter);
+        connect(f.area(), getter, setter);
+        return f;
+    }
+
+    private void connect(JTextComponent f, Supplier<String> getter, Consumer<String> setter) {
         reloaders.add(() -> {
             String v = getter.get();
             f.setText(v == null ? "" : v);
@@ -374,7 +478,6 @@ final class InvoiceFields {
             setter.accept(f.getText());
             changed();
         });
-        return f;
     }
 
     private DateField date(Supplier<LocalDate> getter, Consumer<LocalDate> setter, String caption) {
@@ -398,7 +501,7 @@ final class InvoiceFields {
         return f;
     }
 
-    private static void onChange(JTextField f, Runnable r) {
+    private static void onChange(JTextComponent f, Runnable r) {
         f.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
