@@ -105,8 +105,9 @@ public final class EInvoice {
      * Result of a validation.
      *
      * @param valid    True if the document is completely valid.
-     * @param messages Errors and warnings, one per line.
-     * @param report   The complete XML report of the validator.
+     * @param messages Errors and warnings, one per line. Without those nobody can avoid, see
+     *                 {@link #isUnavoidable}.
+     * @param report   The complete XML report of the validator, with all messages.
      */
     public record Validation(boolean valid, List<String> messages, String report) {
     }
@@ -508,7 +509,7 @@ public final class EInvoice {
         List<String> messages = new ArrayList<>();
         for (ValidationResultItem item : validator.getContext().getResults()) {
             ESeverity severity = item.getSeverity();
-            if (severity != ESeverity.notice)
+            if (severity != ESeverity.notice && !isUnavoidable(item))
                 messages.add(String.format("%s: %s%s", severity, cleanMessage(item.getMessage()),
                         item.getLocation() == null ? "" : " at " + readableLocation(item.getLocation())));
         }
@@ -524,6 +525,17 @@ public final class EInvoice {
                 && !report.contains("status=\"invalid\"")
                 && !report.contains("isCompliant=false");
         return new Validation(valid, messages, report);
+    }
+
+    /**
+     * Checks for the warning about the empty delivery element (ApplicableHeaderTradeDelivery) of an invoice without a
+     * delivery date (or address): the rule PEPPOL-EN16931-R008 allows no empty elements, but the schema demands this
+     * one. The invoice would be invalid without it. Other empty elements are still reported.
+     */
+    private static boolean isUnavoidable(ValidationResultItem item) {
+        return item.getSeverity() == ESeverity.warning && item.getMessage() != null && item.getLocation() != null
+                && item.getMessage().contains("[PEPPOL-EN16931-R008]")
+                && readableLocation(item.getLocation()).endsWith("/ApplicableHeaderTradeDelivery[1]");
     }
 
     private static final Pattern LOCATION_STEP = Pattern.compile("\\*:([A-Za-z]+)\\[namespace-uri\\(\\)='[^']*'\\]\\[(\\d+)\\]");

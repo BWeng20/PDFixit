@@ -1,5 +1,9 @@
 package com.bw.pdfixit.template;
 
+import com.bw.pdfixit.invoice.PaymentCode;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -26,6 +30,18 @@ public class InvoiceContent {
      * The values by field id ({@link LayoutField#id}); a missing or blank value is not printed.
      */
     public final Map<String, String> values = new HashMap<>();
+
+    /**
+     * The dates by field id and the amount due (null if there is none), to print them in another format in a text of
+     * the layout. Only those that are in {@link #values}, too.
+     */
+    public final Map<String, LocalDate> dates = new HashMap<>();
+    public BigDecimal due;
+
+    /**
+     * Why there is no payment code in {@link #values}, null if there is one (or if nobody asked for it).
+     */
+    public PaymentCode.Result noPaymentCode;
 
     /**
      * The rows of the table of items, the cells by column. A missing cell is empty.

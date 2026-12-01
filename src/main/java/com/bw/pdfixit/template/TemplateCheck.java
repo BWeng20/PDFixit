@@ -4,6 +4,7 @@ import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.PdfTagger;
 import com.bw.pdfixit.Redactor;
 import com.bw.pdfixit.fonts.PdfFonts;
+import com.bw.pdfixit.invoice.TextTemplate;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -104,6 +105,14 @@ public final class TemplateCheck {
                 problems.add(error("template.check.font", font.name(), reason));
         }
 
+        // From here on: the pages as they are printed, the positions of the layout are on them.
+        boolean cutOff = PageFit.isCutOff(size[0], size[1], layout.paper, layout.paperPosition);
+        double[] secondSize = pages >= 2 ? sizeMm(document.getPage(1)) : null;
+        PageFit.apply(document, layout, false);
+        // The object of a page remembers its size before.
+        first = document.getPage(0);
+        size = sizeMm(first);
+
         // The page of the following pages: its size and its text.
         PDDocument otherDocument = null;
         try {
@@ -112,17 +121,26 @@ public final class TemplateCheck {
             if (continuation == null && pages >= 2)
                 continuation = Layout.Continuation.TEMPLATE;
             if (continuation == Layout.Continuation.TEMPLATE) {
-                if (pages >= 2)
+                if (pages >= 2) {
                     nextPage = document.getPage(1);
-                else
+                    cutOff |= PageFit.isCutOff(secondSize[0], secondSize[1], layout.nextPaper,
+                            layout.nextPaperPosition);
+                } else
                     problems.add(error("template.check.noPage2"));
             } else if (continuation == Layout.Continuation.PAGE1) {
                 nextPage = first;
             } else if (continuation == Layout.Continuation.PDF) {
                 otherDocument = loadContinuation(layout, problems);
-                if (otherDocument != null)
+                if (otherDocument != null) {
+                    double[] otherSize = sizeMm(otherDocument.getPage(0));
+                    cutOff |= PageFit.isCutOff(otherSize[0], otherSize[1], layout.nextPaper,
+                            layout.nextPaperPosition);
+                    PageFit.apply(otherDocument, layout, true);
                     nextPage = otherDocument.getPage(0);
+                }
             }
+            if (cutOff)
+                problems.add(new Problem(Problem.Severity.WARNING, I18n.t("template.check.cutOff"), null));
             double[] nextSize = nextPage == null ? size : sizeMm(nextPage);
             List<Redactor.Region> words = Redactor.findText(document, WORD);
             List<Rectangle2D> firstText = text(words, 1, first);
@@ -160,11 +178,9 @@ public final class TemplateCheck {
 
     private static void checkElements(Layout layout, List<Problem> problems, double[] size, double[] nextSize,
                                       List<Rectangle2D> firstText, List<Rectangle2D> nextText) {
-        Set<String> fixedIds = new HashSet<>();
+        // A field may have several regions, and be in the body too.
         for (Element e : layout.fields) {
             checkKind(layout, e, true, problems);
-            if (e.type == Element.Type.FIELD && !fixedIds.add(e.id + (e.next ? "/next" : "")))
-                problems.add(error(e, "template.check.duplicate"));
             double[] s = e.next ? nextSize : size;
             List<Rectangle2D> text = e.next ? nextText : firstText;
             checkRect(e, e.rect, s, text, problems);
@@ -174,13 +190,14 @@ public final class TemplateCheck {
         Set<String> flowingIds = new HashSet<>();
         for (Element e : layout.parts) {
             checkKind(layout, e, false, problems);
-            if (e.type != Element.Type.FIELD)
-                continue;
-            if (fixedIds.contains(e.id) || fixedIds.contains(e.id + "/next"))
-                problems.add(error(e, "template.check.fixedAndFlowing"));
-            if (!flowingIds.add(e.id))
+            if (e.type == Element.Type.FIELD && !flowingIds.add(e.id))
                 problems.add(error(e, "template.check.duplicate"));
         }
+        checkPaymentCode(layout, problems);
+        for (Element e : layout.fields)
+            checkTexts(e, problems);
+        for (Element e : layout.parts)
+            checkTexts(e, problems);
         if (!layout.parts.isEmpty() && layout.region(false) == null)
             problems.add(error("template.check.noBody"));
         for (Region r : layout.regions) {
@@ -191,6 +208,47 @@ public final class TemplateCheck {
             else if (containsText(r.rect(), r.next() ? nextText : firstText))
                 problems.add(new Problem(Problem.Severity.WARNING, I18n.t("template.check.templateText", name), name));
         }
+    }
+
+    /**
+     * Checks the fields in the text (in all languages) and in the label of an element.
+     */
+    private static void checkTexts(Element e, List<Problem> problems) {
+        List<String> texts = new ArrayList<>();
+        if (e.type == Element.Type.TEXT && e.template)
+            texts.addAll(e.text.values());
+        if (e.isLabelShown() && e.label != null && e.label.template && e.label.text != null)
+            texts.add(e.label.text);
+        for (String text : texts) {
+            try {
+                TextTemplate.parse(text, LayoutField.textFields());
+            } catch (IllegalArgumentException ex) {
+                problems.add(new Problem(Problem.Severity.ERROR,
+                        I18n.t("template.text.error", text, ex.getMessage()), e, 0));
+            }
+        }
+    }
+
+    /**
+     * The data of a payment code must also be printed as text (EPC069-12), so the payer can check the code. The
+     * template may have some of it.
+     */
+    private static void checkPaymentCode(Layout layout, List<Problem> problems) {
+        if (!layout.has(LayoutField.PAYMENT_CODE))
+            return;
+        List<String> missing = new ArrayList<>();
+        if (!layout.has(LayoutField.SELLER_IBAN))
+            missing.add("IBAN");
+        if (!layout.has(LayoutField.SELLER_ACCOUNT_HOLDER) && !layout.has(LayoutField.SELLER_NAME)
+                && !layout.has(LayoutField.SELLER_ADDRESS))
+            missing.add(I18n.t("paymentCode.name"));
+        if (!layout.has(LayoutField.TOTALS))
+            missing.add(I18n.t("paymentCode.amountName"));
+        if (!layout.has(LayoutField.PAYMENT_REFERENCE) && !layout.has(LayoutField.NUMBER))
+            missing.add(I18n.t("paymentCode.text"));
+        if (!missing.isEmpty())
+            problems.add(new Problem(Problem.Severity.WARNING,
+                    I18n.t("template.check.codeText", String.join(", ", missing)), null));
     }
 
     /**
@@ -221,7 +279,7 @@ public final class TemplateCheck {
         if (!rect.isInside(size[0], size[1]))
             problems.add(error(e, "template.check.outsidePage"));
         else if (containsText(rect, text))
-            problems.add(new Problem(Problem.Severity.WARNING, I18n.t("template.check.templateText", e.name()), e.name()));
+            problems.add(new Problem(Problem.Severity.WARNING, I18n.t("template.check.templateText", e.name()), e, 0));
     }
 
     private static boolean containsText(Rect rect, List<Rectangle2D> text) {
@@ -251,7 +309,7 @@ public final class TemplateCheck {
     /**
      * Width and height of the displayed page in mm.
      */
-    static double[] sizeMm(PDPage page) {
+    public static double[] sizeMm(PDPage page) {
         PDRectangle box = page.getCropBox();
         double w = Rect.toMm(box.getWidth());
         double h = Rect.toMm(box.getHeight());
@@ -268,7 +326,7 @@ public final class TemplateCheck {
     }
 
     private static Problem error(Element e, String key) {
-        return new Problem(Problem.Severity.ERROR, I18n.t(key, e.name()), e.name());
+        return new Problem(Problem.Severity.ERROR, I18n.t(key, e.name()), e, 0);
     }
 
     private static Problem info(String key, Object... args) {

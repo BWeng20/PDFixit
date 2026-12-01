@@ -7,7 +7,8 @@ import java.time.LocalDate;
 
 /**
  * A made-up invoice for the preview of the layout editor: every field has a value, so the user sees every region
- * filled. No real names or numbers.
+ * filled. No real names or numbers. The check digits of the IBAN are right, otherwise there would be no payment code,
+ * but there is no bank with the number 00000000.
  */
 public final class SampleInvoice {
 
@@ -33,19 +34,22 @@ public final class SampleInvoice {
         d.seller.street = "Musterweg 1";
         d.seller.zip = "12345";
         d.seller.city = "Beispielstadt";
+        d.seller.state = "Beispielland";
         d.seller.country = "DE";
         d.seller.vatId = "DE000000000";
         d.seller.taxId = "000/000/00000";
         d.seller.email = "rechnung@example.com";
         d.seller.contactName = "Erika Beispiel";
         d.seller.phone = "+49 000 000000";
-        d.seller.iban = "DE00000000000000000000";
+        d.seller.iban = "DE36000000000000000000";
         d.seller.bic = "XXXXDEXXXXX";
         d.seller.accountHolder = "Beispiel Handels GmbH";
         d.buyer.name = "Kunde Muster AG";
+        d.buyer.customerId = "KD-1001";
         d.buyer.street = "Kundenstraße 7";
         d.buyer.zip = "54321";
         d.buyer.city = "Musterhausen";
+        d.buyer.state = "Musterland";
         d.buyer.country = "DE";
         d.buyer.vatId = "DE111111111";
         d.buyer.taxId = "111/111/11111";

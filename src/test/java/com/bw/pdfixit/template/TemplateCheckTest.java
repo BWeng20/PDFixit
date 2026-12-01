@@ -133,17 +133,30 @@ class TemplateCheckTest {
         l.parts.add(Element.field("page"));
         assertOnly(TemplateCheck.check(template, l), Severity.ERROR, "page", "can't be placed in the body");
 
+        // In the body each field can be only once.
+        for (String id : new String[]{"note", "lines", "totals"}) {
+            l = Layout.din5008(Layout.Form.B);
+            Element again = Element.field(id);
+            l.parts.add(again);
+            List<Problem> problems = TemplateCheck.check(template, l);
+            assertOnly(problems, Severity.ERROR, id, "twice");
+            Assertions.assertSame(again, of(problems, Severity.ERROR).get(0).source());
+        }
+
+        // A field may have several regions on a page, and be in the body too.
         l = Layout.din5008(Layout.Form.B);
         l.parts.add(Element.field("number"));
-        assertOnly(TemplateCheck.check(template, l), Severity.ERROR, "number", "on the page and in the body");
-
-        l = Layout.din5008(Layout.Form.B);
-        l.parts.add(Element.field("note"));
-        assertOnly(TemplateCheck.check(template, l), Severity.ERROR, "note", "twice");
-
-        l = Layout.din5008(Layout.Form.B);
         l.fields.add(Element.field("issueDate", false, new Rect(25, 270, 50, 5)));
-        assertOnly(TemplateCheck.check(template, l), Severity.ERROR, "issueDate", "twice");
+        l.fields.add(Element.field("note", false, new Rect(25, 260, 50, 5)));
+        List<Problem> several = TemplateCheck.check(template, l);
+        Assertions.assertFalse(TemplateCheck.hasErrors(several), several.toString());
+
+        // The problem tells which of the fields with the same name it is.
+        Element outside = Element.field("issueDate", false, new Rect(200, 250, 50, 5));
+        l.fields.add(outside);
+        several = TemplateCheck.check(template, l);
+        assertOnly(several, Severity.ERROR, "issueDate", "leaves the page");
+        Assertions.assertSame(outside, of(several, Severity.ERROR).get(0).source());
 
         l = Layout.din5008(Layout.Form.B);
         Element image = new Element();
@@ -151,6 +164,32 @@ class TemplateCheckTest {
         image.image = "signature";
         l.parts.add(image);
         assertOnly(TemplateCheck.check(template, l), Severity.ERROR, "image signature", "missing");
+
+        // Fields in texts, in every language, and in labels.
+        l = Layout.din5008(Layout.Form.B);
+        Element text = new Element();
+        text.type = Element.Type.TEXT;
+        text.text.put("de", "Rechnung {number}");
+        text.text.put("en", "Invoice {numer}");
+        l.parts.add(text);
+        Assertions.assertEquals(List.of(), of(TemplateCheck.check(template, l), Severity.ERROR));
+        text.template = true;
+        assertOnly(TemplateCheck.check(template, l), Severity.ERROR, "text", "numer");
+        Assertions.assertSame(text, of(TemplateCheck.check(template, l), Severity.ERROR).get(0).source());
+        text.text.put("en", "Invoice {number}");
+        fixed(l, "number").label = new Label();
+        fixed(l, "number").label.text = "No. {page}";
+        Assertions.assertEquals(List.of(), of(TemplateCheck.check(template, l), Severity.ERROR));
+        fixed(l, "number").label.template = true;
+        assertOnly(TemplateCheck.check(template, l), Severity.ERROR, "number", "page");
+
+        // The default layout has everything a payer needs to check a payment code.
+        l = Layout.din5008(Layout.Form.B);
+        l.parts.add(Element.field("paymentCode"));
+        Assertions.assertTrue(TemplateCheck.check(template, l).stream()
+                .noneMatch(p -> p.message().contains("payment QR code")));
+        l.parts.removeIf(e -> List.of("seller.iban", "totals").contains(e.id));
+        assertOnly(TemplateCheck.check(template, l), Severity.WARNING, null, "IBAN, Amount");
 
         l = Layout.din5008(Layout.Form.B);
         l.regions.removeIf(r -> !r.next());

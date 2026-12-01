@@ -12,7 +12,6 @@ import org.apache.pdfbox.rendering.PDFRenderer;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.KeyEvent;
-import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,10 +29,6 @@ public final class RedactionDialog extends JDialog {
      * Resolution of the first picture of the page, it is shown fitted to the window.
      */
     private static final int PREVIEW_DPI = 100;
-    /**
-     * A picture of more pixels is not rendered: the biggest zoom steps are not offered for a big page.
-     */
-    private static final long MAX_PIXELS = 40_000_000L;
     /**
      * Changes that can be undone.
      */
@@ -399,14 +394,6 @@ public final class RedactionDialog extends JDialog {
     }
 
     /**
-     * The biggest zoom that renders no more than {@link #MAX_PIXELS} pixels.
-     */
-    private int maxZoom() {
-        int most = (int) Math.floor(100 * Math.sqrt(MAX_PIXELS / (pageWidth * pageHeight)));
-        return Math.max(ZoomSteps.smallest(), Math.min(ZoomSteps.largest(), most));
-    }
-
-    /**
      * The next zoom step, see {@link ZoomSteps}. The page is rendered again for a zoom that needs a higher resolution
      * than the picture has.
      *
@@ -414,7 +401,7 @@ public final class RedactionDialog extends JDialog {
      * @return The zoom in percent, the one that is shown now if there is no such step.
      */
     private int nextZoom(boolean bigger) {
-        return ZoomSteps.next(zoom, currentZoom(), maxZoom(), bigger);
+        return ZoomSteps.next(zoom, currentZoom(), ZoomSteps.largest(pageWidth, pageHeight), bigger);
     }
 
     /**
@@ -424,24 +411,11 @@ public final class RedactionDialog extends JDialog {
      * @param anchor  A point in the coordinates of the viewport, null for its center.
      */
     private void setZoom(int percent, Point anchor) {
-        JViewport viewport = scroll.getViewport();
-        Point at = anchor == null ? new Point(viewport.getWidth() / 2, viewport.getHeight() / 2) : anchor;
-        Point2D onPage = canvas.toPoints(new Point(viewport.getViewPosition().x + at.x, viewport.getViewPosition().y + at.y));
         zoom = percent;
-        if (percent == 0) {
-            canvas.setDisplayWidth(0);
-        } else {
-            canvas.setDisplayWidth((int) Math.round(pageWidth * percent / 100.0));
-            // A sharper picture is rendered if the zoom needs it, the one we have is scaled until it is there.
-            if (72.0 * percent / 100.0 > imageDpi)
-                renderAt(72.0 * percent / 100.0);
-        }
-        // The layout now, so the page can be put back below the anchor.
-        scroll.validate();
-        Point now = canvas.toComponentPoint(onPage);
-        int x = Math.max(0, Math.min(now.x - at.x, canvas.getWidth() - viewport.getWidth()));
-        int y = Math.max(0, Math.min(now.y - at.y, canvas.getHeight() - viewport.getHeight()));
-        viewport.setViewPosition(new Point(x, y));
+        canvas.setDisplayWidth((int) Math.round(pageWidth * percent / 100.0), anchor);
+        // A sharper picture is rendered if the zoom needs it, the one we have is scaled until it is there.
+        if (72.0 * percent / 100.0 > imageDpi)
+            renderAt(72.0 * percent / 100.0);
         updateZoom();
     }
 

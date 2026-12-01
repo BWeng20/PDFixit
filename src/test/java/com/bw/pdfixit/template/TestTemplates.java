@@ -270,6 +270,26 @@ public final class TestTemplates {
         return os.toByteArray();
     }
 
+    /**
+     * A picture with four quarters of 100 x 50 pixels: red and green above blue and black.
+     *
+     * @param format "png" or "jpeg".
+     */
+    static byte[] quarters(String format, int imageType) throws IOException {
+        BufferedImage img = new BufferedImage(200, 100, imageType);
+        Graphics2D g = img.createGraphics();
+        Color[] colors = {Color.RED, Color.GREEN, Color.BLUE, Color.BLACK};
+        for (int i = 0; i < 4; ++i) {
+            g.setColor(colors[i]);
+            g.fillRect(i % 2 * 100, i / 2 * 50, 100, 50);
+        }
+        g.dispose();
+        ByteArrayOutputStream os = new ByteArrayOutputStream();
+        if (!javax.imageio.ImageIO.write(img, format, os))
+            throw new IOException("no writer for " + format);
+        return os.toByteArray();
+    }
+
     static BufferedImage logo() {
         BufferedImage img = new BufferedImage(200, 64, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = img.createGraphics();

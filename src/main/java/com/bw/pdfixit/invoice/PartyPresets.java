@@ -25,7 +25,8 @@ public final class PartyPresets {
     /**
      * Takes over the values of a party of an invoice into the presets: updates the matching entry, or adds a new one.<br>
      * The entry to update is the hint if it is in the list, else the best match of the party.
-     * An updated entry keeps its label and roles. A new entry has no label and is offered for the role only.
+     * An updated entry keeps its label, its roles and its text templates (they are not part of an invoice), and its
+     * customer number if the party is a seller. A new entry has no label and is offered for the role only.
      *
      * @param hint The preset the party was chosen from, may be null.
      * @return The updated or new entry.
@@ -44,7 +45,12 @@ public final class PartyPresets {
             String label = target.label;
             boolean asSeller = target.asSeller;
             boolean asBuyer = target.asBuyer;
+            String customerId = target.customerId;
+            Party templates = target.copy();
             target.copyFrom(proposal);
+            target.copyTemplates(templates);
+            if (role == Role.SELLER)
+                target.customerId = customerId;
             target.label = label;
             target.asSeller = asSeller;
             target.asBuyer = asBuyer;

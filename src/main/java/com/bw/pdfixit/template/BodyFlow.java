@@ -1,12 +1,15 @@
 package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.I18n;
+import com.bw.pdfixit.QrCodes;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
-import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
+import org.apache.pdfbox.pdmodel.graphics.PDXObject;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -30,11 +33,6 @@ import java.util.Map;
  * {@link #draw} draws page by page.
  */
 final class BodyFlow {
-
-    /**
-     * Space between two parts in mm; none between consecutive single-line fields (e.g. the bank details).
-     */
-    static final double PARAGRAPH_GAP = 3;
 
     /**
      * Vertical padding of a table row (sum of above and below) in mm.
@@ -91,9 +89,22 @@ final class BodyFlow {
     }
 
     /**
-     * A picture in a unit, {@code y} is its top below the top of the unit.
+     * A picture in a unit.
+     *
+     * @param x      The left edge of the box around the turned picture, from the left edge of the region.
+     * @param width  The width before the picture is turned.
+     * @param height The height before the picture is turned.
      */
-    record Picture(PDImageXObject image, float x, float y, float width, float height) {
+    record Picture(PDXObject image, float x, float width, float height) {
+    }
+
+    /**
+     * A QR code in a unit.
+     *
+     * @param x    The left edge, from the left edge of the region.
+     * @param side The width and height.
+     */
+    record Code(boolean[][] modules, float x, float side) {
     }
 
     static final class Unit {
@@ -107,6 +118,11 @@ final class BodyFlow {
         final List<Run> runs = new ArrayList<>();
         final List<Rule> rules = new ArrayList<>();
         Picture picture;
+        Code code;
+        /**
+         * The background of a table row (as wide as the table with its overhang), null for none.
+         */
+        Color background;
         /**
          * For a table row: the header that is repeated when the row starts a page.
          */
@@ -163,6 +179,14 @@ final class BodyFlow {
         return (float) Rect.toPoints(mm);
     }
 
+    /**
+     * Adds a line across the unit, none if its width is 0: a line of width 0 would be drawn as thin as possible.
+     */
+    private static void addRule(Unit u, float x1, float x2, float y, float lineWidth, float gray) {
+        if (lineWidth > 0)
+            u.rules.add(new Rule(x1, x2, y, lineWidth, gray));
+    }
+
     private static float lineHeight(float size) {
         return size * TextLayout.LINE_SPACING;
     }
@@ -185,14 +209,14 @@ final class BodyFlow {
                 String v = content.values.get(e.id);
                 yield v != null && !v.isBlank();
             }
-            case TEXT -> !e.text(overlay.language.getLanguage()).isBlank();
+            case TEXT -> !overlay.text(e).isBlank();
             case IMAGE -> true;
         };
     }
 
     private static boolean isLine(Element e) {
         LayoutField f = e.field();
-        return f != null && (f.kind == LayoutField.Kind.LINE || e.singleLine);
+        return f != null && !e.isCode() && (f.kind == LayoutField.Kind.LINE || e.singleLine);
     }
 
     private static boolean labelLeft(Element e) {
@@ -231,6 +255,8 @@ final class BodyFlow {
                         hadTable = true;
                     } else if (f == LayoutField.TOTALS) {
                         totals(e);
+                    } else if (e.isCode()) {
+                        code(e);
                     } else if (isLine(e)) {
                         lineField(e, labelColumn(parts, i));
                         line = true;
@@ -238,13 +264,16 @@ final class BodyFlow {
                         block(e, content.values.get(e.id), e.isLabelShown() ? overlay.labelText(e) : null, false);
                     }
                 }
-                case TEXT -> block(e, e.text(overlay.language.getLanguage()), null, true);
+                case TEXT -> block(e, overlay.text(e), null, true);
                 case IMAGE -> image(e);
             }
             if (units.size() == first)
                 continue;
             Unit start = units.get(first);
-            start.gapBefore = line && previousWasLine ? 0 : pt(PARAGRAPH_GAP);
+            if (e.spaceBefore != null)
+                start.gapBefore = pt(e.spaceBefore);
+            else
+                start.gapBefore = line && previousWasLine ? 0 : pt(Element.DEFAULT_SPACE);
             start.keepWithPrevious = afterTotals || e.type != Element.Type.FIELD
                     || (f == LayoutField.TOTALS && hadTable);
             if (afterTotals)
@@ -377,19 +406,31 @@ final class BodyFlow {
     }
 
     /**
-     * A picture: the width of the layout, the height from the aspect ratio.
+     * A picture: the width of the layout, the height from the aspect ratio. If it is turned, it takes the place of the
+     * upright box around it.
      */
     private void image(Element e) throws IOException {
-        PDImageXObject image = overlay.image(e, 0);
-        if (image == null)
+        Overlay.Picture picture = overlay.image(e, 0);
+        if (picture == null)
             return;
         Unit u = new Unit(e);
         float w = pt(e.width != null ? e.width : DEFAULT_IMAGE_WIDTH);
-        if (w > width + TOLERANCE)
+        float h = w * picture.size().height() / picture.size().width();
+        float[] box = Overlay.turnedSize(e, w, h);
+        if (box[0] > width + TOLERANCE)
             u.error("template.fit.tooWide");
-        float h = w * image.getHeight() / image.getWidth();
-        u.picture = new Picture(image, alignedX(e.align, 0, width, w), 0, w, h);
-        u.height = h;
+        u.picture = new Picture(picture.image(), alignedX(e.align, 0, width, box[0]), w, h);
+        u.height = box[1];
+        units.add(u);
+    }
+
+    private void code(Element e) {
+        Unit u = new Unit(e);
+        float side = pt(e.width != null ? e.width : Element.DEFAULT_CODE_WIDTH);
+        if (side > width + TOLERANCE)
+            u.error("template.fit.tooWide");
+        u.code = new Code(QrCodes.create(content.values.get(e.id)), alignedX(e.align, 0, width, side), side);
+        u.height = side;
         units.add(u);
     }
 
@@ -411,11 +452,14 @@ final class BodyFlow {
         float gap = pt(COLUMN_GAP);
         PDFont font = overlay.fonts.regular();
         PDFont bold = overlay.fonts.bold();
+        TableStyle style = overlay.layout.tableStyle;
+        float overhang = pt(style.overhang);
+        double scale = style.columnScale;
         // The columns: x and width; the description takes what the others leave.
         float fixed = 0;
         for (Layout.Column c : columns)
             if (c != Layout.Column.NAME)
-                fixed += pt(COLUMN_WIDTHS.get(c));
+                fixed += pt(COLUMN_WIDTHS.get(c) * scale);
         float nameWidth = columns.contains(Layout.Column.NAME) ? width - fixed : 0;
         // Per column: x, width, and the space at its left: a left-aligned column behind a right-aligned one keeps
         // the gap at its left (e.g. the unit behind the quantity).
@@ -423,13 +467,13 @@ final class BodyFlow {
         float x = 0;
         Layout.Column previous = null;
         for (Layout.Column c : columns) {
-            float w = c == Layout.Column.NAME ? nameWidth : pt(COLUMN_WIDTHS.get(c));
+            float w = c == Layout.Column.NAME ? nameWidth : pt(COLUMN_WIDTHS.get(c) * scale);
             float left = previous != null && rightAligned(previous) && !rightAligned(c) ? gap : 0;
             geometry.put(c, new float[]{x, w, left});
             x += w;
             previous = c;
         }
-        boolean tooNarrow = nameWidth < pt(MIN_NAME_WIDTH) && columns.contains(Layout.Column.NAME)
+        boolean tooNarrow = nameWidth < pt(MIN_NAME_WIDTH * scale) - TOLERANCE && columns.contains(Layout.Column.NAME)
                 || x > width + TOLERANCE;
 
         Unit header = null;
@@ -442,14 +486,16 @@ final class BodyFlow {
                 cell(header, bold, size, c, g, baseline, text, true);
             }
             header.height = lh + pad;
-            header.rules.add(new Rule(0, width, header.height, 0.6f, 0f));
+            header.background = style.headerBackground;
+            addRule(header, -overhang, width + overhang, header.height, style.headerLine, 0f);
             if (tooNarrow)
                 header.error("template.fit.tableTooNarrow");
             units.add(header);
             tooNarrow = false;
         }
         boolean first = true;
-        for (Map<Layout.Column, String> row : content.lines) {
+        for (int index = 0; index < content.lines.size(); ++index) {
+            Map<Layout.Column, String> row = content.lines.get(index);
             Unit u = new Unit(e);
             if (tooNarrow)
                 u.error("template.fit.tableTooNarrow");
@@ -473,7 +519,12 @@ final class BodyFlow {
                 }
             }
             u.height = lines * lh + pad;
-            u.rules.add(new Rule(0, width, u.height, 0.3f, 0.7f));
+            if (!style.alternate || index % 2 == 1)
+                u.background = style.rowBackground;
+            if (index == content.lines.size() - 1 && style.endLine > 0)
+                addRule(u, -overhang, width + overhang, u.height, style.endLine, 0f);
+            else
+                addRule(u, -overhang, width + overhang, u.height, style.rowLine, 0.7f);
             u.header = header;
             u.keepWithPrevious = first && header != null;
             first = false;
@@ -507,7 +558,7 @@ final class BodyFlow {
             PDFont font = overlay.fonts.get(row.emphasized());
             if (row.emphasized() && y > 0) {
                 y += pt(1);
-                u.rules.add(new Rule(x0, width, y, 0.6f, 0f));
+                addRule(u, x0, width, y, overlay.layout.tableStyle.totalsLine, 0f);
                 y += pt(1);
             }
             float baseline = y + TextLayout.ascent(font, size);
@@ -661,6 +712,7 @@ final class BodyFlow {
             PDRectangle box = canvas.box(region);
             float x0 = box.getLowerLeftX();
             float top = box.getUpperRightY();
+            drawBackgrounds(cs, placed, x0, top);
             for (Placed p : placed) {
                 Unit u = p.unit();
                 float unitTop = top - p.y();
@@ -678,10 +730,14 @@ final class BodyFlow {
                 }
                 if (u.picture != null) {
                     Picture pic = u.picture;
-                    cs.drawImage(pic.image(), x0 + pic.x(), unitTop - pic.y() - pic.height(), pic.width(),
-                            pic.height());
                     canvas.label = false;
-                    canvas.place(x0 + pic.x(), unitTop - pic.y(), pic.width(), pic.height());
+                    Overlay.drawPicture(canvas, u.element, pic.image(), x0 + pic.x(), unitTop, pic.width(),
+                            pic.height());
+                }
+                if (u.code != null) {
+                    canvas.label = false;
+                    overlay.drawCode(canvas, u.element, u.code.modules(), x0 + u.code.x(), unitTop, u.code.side(),
+                            pageNumber);
                 }
                 String name = u.element.name();
                 if (u.errorKey != null && reported.add(u)) {
@@ -694,6 +750,25 @@ final class BodyFlow {
                 if (p.tooHigh())
                     overlay.error(u.element, pageNumber, "template.fit.bodyTooHigh", name, pageNumber);
             }
+        }
+    }
+
+    /**
+     * Draws all backgrounds of a page. They come before everything else: the line below a row reaches into the next
+     * one, whose background would cover it.
+     */
+    private void drawBackgrounds(PDPageContentStream cs, List<Placed> placed, float x0, float top) throws IOException {
+        float overhang = pt(overlay.layout.tableStyle.overhang);
+        for (Placed p : placed) {
+            Unit u = p.unit();
+            if (u.background == null)
+                continue;
+            cs.saveGraphicsState();
+            // DeviceRGB is forbidden in PDF/A with a CMYK output intent.
+            cs.setNonStrokingColor(new PDColor(u.background.getRGBColorComponents(null), overlay.srgb()));
+            cs.addRect(x0 - overhang, top - p.y() - u.height, width + 2 * overhang, u.height);
+            cs.fill();
+            cs.restoreGraphicsState();
         }
     }
 }

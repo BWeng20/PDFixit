@@ -35,6 +35,33 @@ public class Element {
         LEFT, CENTER, RIGHT
     }
 
+    /**
+     * The space above a flowing element without {@link #spaceBefore}, in mm; none between consecutive single-line
+     * fields (e.g. the bank details).
+     */
+    public static final double DEFAULT_SPACE = 3;
+
+    /**
+     * The maximum of {@link #spaceBefore} in mm.
+     */
+    public static final double MAX_SPACE = 100;
+
+    /**
+     * The minimum of {@link #opacity}: less can't be seen.
+     */
+    public static final int MIN_OPACITY = 1;
+
+    /**
+     * The limits of {@link #dpi}.
+     */
+    public static final int MIN_DPI = 50, MAX_DPI = 1200;
+
+    /**
+     * The {@link #width} of a flowing QR code without one in mm, and its limits. The free space around the code is
+     * part of it.
+     */
+    public static final double DEFAULT_CODE_WIDTH = 30, MIN_CODE_WIDTH = 15, MAX_CODE_WIDTH = 100;
+
     public Type type = Type.FIELD;
 
     /**
@@ -81,15 +108,49 @@ public class Element {
     public final Map<String, String> text = new LinkedHashMap<>();
 
     /**
+     * True if the {@link #text} is a {@link com.bw.pdfixit.invoice.TextTemplate}: its fields are filled in. False to
+     * print it as it is.
+     */
+    public boolean template;
+
+    /**
      * The name of the picture of an image element, see {@link Layout#images}.
      */
     public String image;
 
     /**
-     * The width of a flowing image in mm, the height follows from the aspect ratio. A fixed image fits into its
-     * rectangle.
+     * The width of a flowing image in mm (cropped, but before it is turned), the height follows from the aspect ratio.
+     * Also the width and height of a flowing QR code, see {@link #DEFAULT_CODE_WIDTH}. A fixed image or QR code fits
+     * into its rectangle.
      */
     public Double width;
+
+    /**
+     * What is cut off from an image, null for nothing.
+     */
+    public Crop crop;
+
+    /**
+     * How far an image is turned clockwise, in degrees from -180 to 180, see {@link #normalizedRotation}.
+     */
+    public double rotation;
+
+    /**
+     * The opacity of an image in percent, from {@link #MIN_OPACITY} to 100.
+     */
+    public int opacity = 100;
+
+    /**
+     * The highest resolution of an image in the invoice, in pixels per inch of its printed size. A picture with more
+     * pixels is reduced, so the invoice gets smaller; the layout keeps the original. Null to never reduce it.
+     */
+    public Integer dpi;
+
+    /**
+     * The space above a flowing element in mm, null for the default, see {@link #DEFAULT_SPACE}. There is never space
+     * at the top of a page.
+     */
+    public Double spaceBefore;
 
     public Element() {
     }
@@ -113,6 +174,13 @@ public class Element {
         return e;
     }
 
+    /**
+     * The same rotation between -180 and 180 degrees.
+     */
+    public static double normalizedRotation(double degrees) {
+        return Math.IEEEremainder(degrees, 360);
+    }
+
     public boolean isFixed() {
         return rect != null;
     }
@@ -125,11 +193,19 @@ public class Element {
     }
 
     /**
-     * True if the label is printed: as the layout says, otherwise by the default of the field. Free elements have no
-     * label.
+     * True for a field that is printed as QR code.
+     */
+    public boolean isCode() {
+        LayoutField f = field();
+        return f != null && f.kind == LayoutField.Kind.CODE;
+    }
+
+    /**
+     * True if the label is printed: as the layout says, otherwise by the default of the field. Free elements and QR
+     * codes have no label.
      */
     public boolean isLabelShown() {
-        if (type != Type.FIELD)
+        if (type != Type.FIELD || isCode())
             return false;
         if (label != null)
             return label.shown;

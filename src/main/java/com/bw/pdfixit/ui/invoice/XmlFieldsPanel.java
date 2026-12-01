@@ -78,6 +78,7 @@ class XmlFieldsPanel extends JPanel {
                 return this;
             }
         };
+        LinesCells.plainText(withToolTip);
         table.getColumnModel().getColumn(COL_TERM).setCellRenderer(withToolTip);
         DefaultTableCellRenderer marking = new DefaultTableCellRenderer() {
             @Override
@@ -90,7 +91,7 @@ class XmlFieldsPanel extends JPanel {
             }
         };
         table.getColumnModel().getColumn(COL_ATTRIBUTES).setCellRenderer(marking);
-        table.getColumnModel().getColumn(COL_VALUE).setCellRenderer(marking);
+        LinesCells.install(table, COL_VALUE, marking);
         int em = table.getFontMetrics(table.getFont()).charWidth('m');
         table.getColumnModel().getColumn(COL_TERM).setPreferredWidth(34 * em);
         table.getColumnModel().getColumn(COL_ATTRIBUTES).setPreferredWidth(9 * em);

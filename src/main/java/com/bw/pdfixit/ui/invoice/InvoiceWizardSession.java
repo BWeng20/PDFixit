@@ -6,6 +6,7 @@ import com.bw.pdfixit.invoice.InvoiceData;
 import com.bw.pdfixit.invoice.Role;
 import com.bw.pdfixit.template.LayoutFiles;
 import com.bw.pdfixit.ui.UI;
+import com.bw.pdfixit.ui.template.LayoutEditorDialog;
 import com.bw.pdfixit.ui.wizard.WizardDialog;
 import com.bw.pdfixit.ui.wizard.WizardStep;
 
@@ -44,6 +45,10 @@ final class InvoiceWizardSession {
          */
         NEW,
         /**
+         * A new invoice on the generated empty page, see {@link com.bw.pdfixit.template.BlankTemplate}.
+         */
+        BLANK,
+        /**
          * The invoice is attached to an existing PDF, whose pages stay as they are.
          */
         ADD,
@@ -65,7 +70,7 @@ final class InvoiceWizardSession {
      * The keys of the messages of {@link InvoiceData#check()} that belong to a step.
      */
     private static final String[] SELLER_KEYS = {"check.seller.name", "check.seller.city", "check.seller.zip",
-            "check.seller.country", "check.sellerTax", "check.xr.contact"};
+            "check.seller.country", "check.sellerTax", "check.xr.contact", "check.template"};
     private static final String[] BUYER_KEYS = {"check.buyer.name", "check.buyer.city", "check.buyer.zip",
             "check.buyer.country", "check.xr.ref", "check.xr.buyerEmail"};
     private static final String[] ITEMS_KEYS = {"check.number", "check.issueDate.unreadable", "check.issueDate.missing",
@@ -142,6 +147,13 @@ final class InvoiceWizardSession {
         review.setDialog(dialog);
         dialog.setHelp("help.wizard.invoice.text");
         dialog.run();
+    }
+
+    /**
+     * Opens the layout editor for the template.
+     */
+    void editLayout() {
+        LayoutEditorDialog.edit(dialog, template);
     }
 
     WizardDialog dialog() {

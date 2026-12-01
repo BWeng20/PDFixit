@@ -27,8 +27,8 @@ import java.nio.file.Files;
 import java.util.List;
 
 /**
- * Step 1: what to do (a new invoice, add an invoice to an existing PDF, start from an XML file), the kind of document
- * and the profile with the hint which profiles are legal.
+ * Step 1: what to do (a new invoice on a template or on an empty page, add an invoice to an existing PDF, start from an
+ * XML file), the kind of document and the profile with the hint which profiles are legal.
  */
 final class GoalStep implements WizardStep {
 
@@ -43,13 +43,16 @@ final class GoalStep implements WizardStep {
     GoalStep(InvoiceWizardSession session) {
         this.session = session;
         JRadioButton create = new JRadioButton(I18n.t("wizard.goal.new"), true);
+        JRadioButton blank = new JRadioButton(I18n.t("wizard.goal.blank"));
         JRadioButton add = new JRadioButton(I18n.t("wizard.goal.add"));
         JRadioButton xml = new JRadioButton(I18n.t("wizard.goal.xml"));
         ButtonGroup group = new ButtonGroup();
         group.add(create);
+        group.add(blank);
         group.add(add);
         group.add(xml);
         create.addActionListener(e -> select(InvoiceWizardSession.Mode.NEW));
+        blank.addActionListener(e -> select(InvoiceWizardSession.Mode.BLANK));
         add.addActionListener(e -> select(InvoiceWizardSession.Mode.ADD));
         xml.addActionListener(e -> select(InvoiceWizardSession.Mode.XML));
         browsePdf.addActionListener(e -> choosePdf());
@@ -59,6 +62,7 @@ final class GoalStep implements WizardStep {
         JPanel choices = new JPanel();
         choices.setLayout(new BoxLayout(choices, BoxLayout.Y_AXIS));
         choices.add(option(create, null, null, null));
+        choices.add(option(blank, I18n.t("wizard.goal.blankHint"), null, null));
         choices.add(option(add, I18n.t("wizard.goal.addHint"), pdfName, browsePdf));
         choices.add(option(xml, I18n.t("wizard.goal.xmlHint"), xmlName, browseXml));
 
@@ -90,8 +94,10 @@ final class GoalStep implements WizardStep {
             JLabel text = new JLabel(hint);
             text.setForeground(UIManager.getColor("Label.disabledForeground"));
             row.add(text);
-            row.add(browse);
-            row.add(file);
+            if (browse != null) {
+                row.add(browse);
+                row.add(file);
+            }
             panel.add(row, BorderLayout.CENTER);
         }
         return panel;
@@ -133,6 +139,10 @@ final class GoalStep implements WizardStep {
         File file = chooser.getSelectedFile();
         if (file.getParentFile() != null)
             Preferences.getInstance().set(Preferences.USER_PREF_LAST_XML_DIR, file.getParentFile().getAbsolutePath());
+        loadXml(file);
+    }
+
+    private void loadXml(File file) {
         try {
             session.items.stopEditing();
             session.data.replaceXml(Files.readAllBytes(file.toPath()));
@@ -141,6 +151,7 @@ final class GoalStep implements WizardStep {
             session.items.reloaded();
             // Another seller and buyer: the presets that fit them.
             session.fields.selectMatchingPresets();
+            session.fields.useMatchingBuyer();
             session.refresh();
             xmlLoaded = true;
             xmlName.setText(file.getName());

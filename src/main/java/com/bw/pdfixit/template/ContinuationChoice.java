@@ -1,6 +1,7 @@
 package com.bw.pdfixit.template;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -17,13 +18,14 @@ public final class ContinuationChoice {
      *
      * @param source {@link Layout.Continuation#PAGE1}, {@link Layout.Continuation#BLANK} or
      *               {@link Layout.Continuation#PDF}.
-     * @param pdf    The PDF whose first page is used, only for {@link Layout.Continuation#PDF}.
+     * @param pdf      The PDF whose first page is used, only for {@link Layout.Continuation#PDF}.
+     * @param template The template PDF the layout belongs to.
      */
-    public static void apply(Layout layout, Layout.Continuation source, Path pdf) {
+    public static void apply(Layout layout, Layout.Continuation source, Path pdf, Path template) throws IOException {
         if (source == Layout.Continuation.PDF && pdf == null)
             throw new IllegalArgumentException("A PDF is needed");
-        layout.continuation = source;
-        layout.continuationFile = source == Layout.Continuation.PDF ? pdf.toAbsolutePath().normalize() : null;
+        new PaperSetup(layout, Files.readAllBytes(template), BlankTemplate.isBlank(template))
+                .setContinuation(source, pdf);
     }
 
     /**
@@ -34,7 +36,7 @@ public final class ContinuationChoice {
      */
     public static Path applyAndRemember(Layout layout, Layout.Continuation source, Path pdf, Path template)
             throws IOException {
-        apply(layout, source, pdf);
+        apply(layout, source, pdf, template);
         return LayoutFiles.save(layout, template);
     }
 }

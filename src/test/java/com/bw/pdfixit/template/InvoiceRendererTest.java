@@ -3,13 +3,18 @@ package com.bw.pdfixit.template;
 import com.bw.pdfixit.PdfStandard;
 import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.PdfTagger;
+import com.bw.pdfixit.QrCodes;
 import com.bw.pdfixit.invoice.EInvoice;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.invoice.PaymentCode;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.awt.geom.Rectangle2D;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -103,6 +108,142 @@ public class InvoiceRendererTest {
         Assertions.assertEquals("Total amount", c.totals.get(c.totals.size() - 1).caption());
     }
 
+    /**
+     * The service period in one field. Start and end stay as fields of their own.
+     */
+    @Test
+    void test_period() {
+        InvoiceData d = sample();
+        Assertions.assertNull(InvoiceRenderer.content(d, DE).values.get("period"));
+        d.periodStart = LocalDate.of(2026, 2, 1);
+        Assertions.assertEquals("ab 01.02.2026", InvoiceRenderer.content(d, DE).values.get("period"));
+        Assertions.assertEquals("from Feb 1, 2026", InvoiceRenderer.content(d, Locale.ENGLISH).values.get("period"));
+        d.periodEnd = LocalDate.of(2026, 2, 28);
+        Map<String, String> v = InvoiceRenderer.content(d, DE).values;
+        Assertions.assertEquals("01.02.2026 \u2013 28.02.2026", v.get("period"));
+        Assertions.assertEquals("01.02.2026", v.get("periodStart"));
+        Assertions.assertEquals("28.02.2026", v.get("periodEnd"));
+        d.periodStart = null;
+        Assertions.assertEquals("bis 28.02.2026", InvoiceRenderer.content(d, DE).values.get("period"));
+        Assertions.assertEquals("until Feb 28, 2026", InvoiceRenderer.content(d, Locale.ENGLISH).values.get("period"));
+        // One day.
+        d.periodStart = d.periodEnd;
+        Assertions.assertEquals("28.02.2026", InvoiceRenderer.content(d, DE).values.get("period"));
+
+        d.profile = InvoiceData.PROFILE_MINIMUM;
+        Assertions.assertNull(InvoiceRenderer.content(d, DE).values.get("period"));
+    }
+
+    private static Element template(String german, String english) {
+        Element e = new Element();
+        e.type = Element.Type.TEXT;
+        e.text.put("de", german);
+        e.text.put("en", english);
+        e.template = true;
+        return e;
+    }
+
+    /**
+     * Fields in the texts and labels of the layout, in the printed language.
+     */
+    @Test
+    void test_fieldsInTexts() throws Exception {
+        InvoiceData d = sample();
+        d.buyer.customerId = "KD-12";
+        Layout l = Layout.din5008(Layout.Form.B);
+        l.parts.add(template("Bitte {due}[ bis {dueDate}] zahlen[, Zeitraum {period}].",
+                "Please pay {due}[ until {dueDate}][, period {period}]."));
+        l.parts.add(template("[Zeitraum {period}]", "[Period {period}]"));
+        Element fixed = template("Kunde {buyer.customerId}, {issueDate:MMMM yyyy}", "Customer {issueDate:MMMM yyyy}");
+        fixed.rect = new Rect(25, 100, 100, 5);
+        l.fields.add(fixed);
+        Element plain = template("{number} [x]", "{number} [x]");
+        plain.template = false;
+        l.parts.add(plain);
+        Element note = l.parts.stream().filter(e -> "note".equals(e.id)).findFirst().orElseThrow();
+        note.label = new Label();
+        note.label.text = "Hinweis zu {number}";
+        note.label.template = true;
+
+        byte[] template = TestTemplates.letterhead(false);
+        InvoiceRenderer.Generated g = InvoiceRenderer.generate(template, l, d, DE, PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertEquals(List.of(), g.render().problems());
+        Assertions.assertTrue(g.isValid());
+        String text = TemplateEngineTest.pageText(g.pdf(), 1).replace('\u00a0', ' ');
+        for (String expected : List.of("Bitte 931,15 € bis 15.10.2024 zahlen.", "Kunde KD-12, Oktober 2024",
+                "{number} [x]", "Hinweis zu T-2024-17"))
+            Assertions.assertTrue(text.contains(expected), expected + " in\n" + text);
+        Assertions.assertFalse(text.contains("Zeitraum"), text);
+
+        g = InvoiceRenderer.generate(template, l, d, Locale.ENGLISH, PdfStandardProfile.PDFA_3U, List.of());
+        text = TemplateEngineTest.pageText(g.pdf(), 1);
+        Assertions.assertTrue(text.contains("Please pay €931.15 until Oct 15, 2024."), text);
+        Assertions.assertTrue(text.contains("Customer October 2024"), text);
+
+        // An error stops the invoice, and is reported once.
+        l.parts.add(template("{numer}", "{numer}"));
+        g = InvoiceRenderer.generate(template, l, d, DE, PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertNull(g.pdf());
+        Assertions.assertEquals(1, g.render().problems().size(), g.render().problems().toString());
+        Assertions.assertTrue(has(g, Problem.Severity.ERROR, "numer"));
+    }
+
+    /**
+     * Line breaks in the texts of an invoice: in the XML, after reading it, and on the page.
+     */
+    @Test
+    void test_lineBreaks() throws Exception {
+        InvoiceData d = sample();
+        d.note = "Hinweis eins\nHinweis zwei";
+        d.paymentTerms = null;
+        d.seller.termsTemplate = "Zahlbar bis {dueDate:dd.MM.yyyy}[\nKunde {buyer.customerId}]\nVielen Dank";
+        d.lines.get(0).name = "Beratung\nvor Ort\n\nam Montag";
+        d.lines.get(1).vatPercent = BigDecimal.ZERO;
+        d.vatExemptionReason = "Grund eins\nGrund zwei";
+        InvoiceData read = InvoiceData.fromXml(d.toXml());
+        Assertions.assertEquals(d.note, read.note);
+        Assertions.assertEquals("Zahlbar bis 15.10.2024\nVielen Dank", read.paymentTerms);
+        Assertions.assertEquals(d.lines.get(0).name, read.lines.get(0).name);
+        Assertions.assertEquals(d.vatExemptionReason, read.vatExemptionReason);
+        // Also after saving it again.
+        Assertions.assertEquals(d.note, InvoiceData.fromXml(read.toXml()).note);
+
+        for (InvoiceData data : List.of(d, read)) {
+            InvoiceRenderer.Generated g = InvoiceRenderer.generate(TestTemplates.letterhead(false),
+                    Layout.din5008(Layout.Form.B), data, DE, PdfStandardProfile.PDFA_3U, List.of());
+            Assertions.assertEquals(List.of(), g.render().problems());
+            Assertions.assertTrue(g.isValid(), () -> g.validation().messages().toString());
+            List<String> lines = TemplateEngineTest.pageText(g.pdf(), 1).lines().map(String::trim).toList();
+            for (String line : List.of("Hinweis eins", "Hinweis zwei", "Zahlbar bis 15.10.2024", "Vielen Dank",
+                    "vor Ort", "am Montag", "Grund eins", "Grund zwei"))
+                Assertions.assertTrue(lines.contains(line), line + " in " + lines);
+        }
+        d.buyer.customerId = "KD-12";
+        Assertions.assertEquals("Zahlbar bis 15.10.2024\nKunde KD-12\nVielen Dank",
+                InvoiceData.fromXml(d.toXml()).paymentTerms);
+    }
+
+    /**
+     * The texts of the seller's templates are printed as they are in the XML.
+     */
+    @Test
+    void test_sellerTemplates() {
+        InvoiceData d = sample();
+        d.note = null;
+        d.paymentTerms = " ";
+        d.buyer.customerId = "KD-12";
+        d.seller.noteTemplate = "Für {buyer.name}";
+        d.seller.termsTemplate = "Zahlbar bis {dueDate:dd.MM.yyyy}, {due}";
+        d.seller.referenceTemplate = "RE {number}";
+        Map<String, String> v = InvoiceRenderer.content(d, Locale.ENGLISH).values;
+        Assertions.assertEquals("Für Banuke Testfirma AG", v.get("note"));
+        Assertions.assertEquals("Zahlbar bis 15.10.2024, 931.15 EUR", v.get("paymentTerms"));
+        Assertions.assertEquals("RE T-2024-17", v.get("paymentReference"));
+        Assertions.assertTrue(v.get("paymentCode").endsWith("\nRE T-2024-17"), v.get("paymentCode"));
+        Assertions.assertEquals("KD-12", v.get("buyer.customerId"));
+        Assertions.assertEquals("€931.15", v.get("due"));
+    }
+
     @Test
     void test_priceWithMoreDecimalsAndOtherCurrency() {
         InvoiceData d = sample();
@@ -120,6 +261,27 @@ public class InvoiceRendererTest {
         InvoiceContent c = InvoiceRenderer.content(d, DE);
         Assertions.assertTrue(c.values.get("buyer.address").endsWith("\nÖsterreich"), c.values.get("buyer.address"));
         Assertions.assertTrue(c.values.get("seller.address").endsWith("\nDeutschland"));
+    }
+
+    /**
+     * A field of its own, the address stays as it is.
+     */
+    @Test
+    void test_state() {
+        InvoiceData d = sample();
+        String address = InvoiceRenderer.content(d, DE).values.get("seller.address");
+        Assertions.assertNull(InvoiceRenderer.content(d, DE).values.get("seller.state"));
+        d.seller.state = "Bayern";
+        d.buyer.state = " Tirol ";
+        Map<String, String> v = InvoiceRenderer.content(d, DE).values;
+        Assertions.assertEquals("Bayern", v.get("seller.state"));
+        Assertions.assertEquals("Tirol", v.get("buyer.state"));
+        Assertions.assertEquals(address, v.get("seller.address"));
+
+        d.profile = InvoiceData.PROFILE_MINIMUM;
+        v = InvoiceRenderer.content(d, DE).values;
+        Assertions.assertNull(v.get("seller.state"));
+        Assertions.assertNull(v.get("buyer.state"));
     }
 
     @Test
@@ -229,6 +391,151 @@ public class InvoiceRendererTest {
                 PdfStandardProfile.PDFA_3U, List.of());
         Assertions.assertTrue(g.render().choiceNeeded());
         Assertions.assertNull(g.pdf());
+    }
+
+    /**
+     * A layout with a fixed payment code (right aligned in a wide region) and one in the body.
+     */
+    private static Layout layoutWithCodes() {
+        Layout l = Layout.din5008(Layout.Form.B);
+        Element fixed = Element.field("paymentCode", false, new Rect(120, 225, 70, 35));
+        fixed.align = Element.Align.RIGHT;
+        l.fields.add(fixed);
+        Element flowing = Element.field("paymentCode");
+        flowing.width = 25.0;
+        l.parts.add(flowing);
+        l.parts.add(Element.field("paymentReference"));
+        return l;
+    }
+
+    private static boolean has(InvoiceRenderer.Generated g, Problem.Severity severity, String text) {
+        return g.render().problems().stream().anyMatch(p -> p.severity() == severity && p.message().contains(text));
+    }
+
+    /**
+     * Valid, and both codes can be read in the finished invoice.
+     */
+    @Test
+    void test_paymentCodeInEveryLevel() throws Exception {
+        InvoiceData d = sample();
+        d.paymentReference = "Kunde 12, Müller";
+        String expected = PaymentCode.of(d).code().payload();
+        for (PdfStandardProfile level : TemplatePreparer.LEVELS) {
+            InvoiceRenderer.Generated g = InvoiceRenderer.generate(TestTemplates.letterhead(true), layoutWithCodes(), d,
+                    DE, level, List.of());
+            Assertions.assertEquals(List.of(), g.render().problems(), level.toString());
+            Assertions.assertTrue(g.isValid(), level + ": " + g.validation().messages());
+            try (PDDocument doc = Loader.loadPDF(g.pdf())) {
+                List<QrCodes.Found> found = QrCodes.find(doc, 0);
+                Assertions.assertEquals(List.of(expected, expected), found.stream().map(QrCodes.Found::text).toList());
+                // In the square of 35 mm at the right of the region, without the free space around it.
+                double mm = Rect.toPoints(1);
+                Assertions.assertTrue(found.stream().anyMatch(f -> new Rectangle2D.Double(155 * mm, 225 * mm, 35 * mm,
+                        35 * mm).contains(f.area()) && f.area().getWidth() > 25 * mm), found.toString());
+            }
+            Assertions.assertTrue(TemplateEngineTest.pageText(g.pdf(), 1).contains("Kunde 12, Müller"));
+        }
+    }
+
+    /**
+     * On a coloured background of the template the code has its own white one.
+     */
+    @Test
+    void test_paymentCodeOnBackground() throws Exception {
+        byte[] template;
+        try (PDDocument doc = Loader.loadPDF(TestTemplates.letterhead(false))) {
+            try (PDPageContentStream cs = new PDPageContentStream(doc, doc.getPage(0),
+                    PDPageContentStream.AppendMode.PREPEND, true, true)) {
+                cs.setNonStrokingColor(0.2f);
+                cs.addRect(0, 0, 595, 300);
+                cs.fill();
+            }
+            ByteArrayOutputStream os = new ByteArrayOutputStream();
+            doc.save(os);
+            template = os.toByteArray();
+        }
+        InvoiceRenderer.Generated g = InvoiceRenderer.generate(template, layoutWithCodes(), sample(), DE,
+                PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertFalse(has(g, Problem.Severity.WARNING, "can't be read"), g.render().problems().toString());
+    }
+
+    @Test
+    void test_paymentCodeWarnings() throws Exception {
+        InvoiceData d = sample();
+        Layout l = Layout.din5008(Layout.Form.B);
+        l.fields.add(Element.field("paymentCode", false, new Rect(150, 225, 35, 35)));
+        byte[] template = TestTemplates.letterhead(false);
+
+        // Something covers it.
+        Element cover = new Element();
+        cover.type = Element.Type.IMAGE;
+        cover.image = "stamp";
+        cover.rect = new Rect(150, 225, 30, 20);
+        l.putImage("stamp", new LayoutImage(LayoutImage.JPEG, TestTemplates.stampJpeg()));
+        l.fields.add(cover);
+        InvoiceRenderer.Generated g = InvoiceRenderer.generate(template, l, d, DE, PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertTrue(has(g, Problem.Severity.WARNING, "can't be read"), g.render().problems().toString());
+        Assertions.assertTrue(g.isValid());
+        l.fields.remove(cover);
+
+        // The template has a code with another account.
+        InvoiceData other = sample();
+        other.seller.iban = "FR1420041010050500013M02606";
+        Layout foreign = new Layout();
+        foreign.fields.add(Element.field("paymentCode", false, new Rect(100, 225, 35, 35)));
+        byte[] withCode = TemplateEngine.render(template, foreign, InvoiceRenderer.content(other, DE), DE,
+                PdfStandardProfile.PDFA_3U, List.of()).pdf();
+        g = InvoiceRenderer.generate(withCode, l, d, DE, PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertTrue(has(g, Problem.Severity.WARNING, "another payment QR code"),
+                g.render().problems().toString());
+        Assertions.assertFalse(has(g, Problem.Severity.WARNING, "can't be read"));
+
+        // The reference of the code is not printed as text.
+        d.paymentReference = "Kunde 12";
+        g = InvoiceRenderer.generate(template, l, d, DE, PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertTrue(has(g, Problem.Severity.WARNING, "Kunde 12"), g.render().problems().toString());
+
+        // Too small.
+        l.fields.set(l.fields.size() - 1, Element.field("paymentCode", false, new Rect(150, 225, 35, 10)));
+        g = InvoiceRenderer.generate(template, l, d, DE, PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertTrue(has(g, Problem.Severity.WARNING, "too small"), g.render().problems().toString());
+    }
+
+    /**
+     * An invoice that can't have a code is printed without it. A value that is too long is an error.
+     */
+    @Test
+    void test_noPaymentCode() throws Exception {
+        InvoiceData d = sample();
+        d.documentCode = InvoiceData.TYPE_CREDIT_NOTE;
+        InvoiceContent c = InvoiceRenderer.content(d, DE);
+        Assertions.assertNull(c.values.get("paymentCode"));
+        byte[] template = TestTemplates.letterhead(false);
+        InvoiceRenderer.Generated g = InvoiceRenderer.generate(template, layoutWithCodes(), d, DE,
+                PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertTrue(has(g, Problem.Severity.WARNING, "credit note"), g.render().problems().toString());
+        Assertions.assertEquals(1, g.render().problems().size(), g.render().problems().toString());
+        try (PDDocument doc = Loader.loadPDF(g.pdf())) {
+            Assertions.assertEquals(List.of(), QrCodes.find(doc, 0));
+        }
+        // Nobody asked for a code.
+        g = InvoiceRenderer.generate(template, Layout.din5008(Layout.Form.B), d, DE, PdfStandardProfile.PDFA_3U,
+                List.of());
+        Assertions.assertEquals(List.of(), g.render().problems());
+
+        d = sample();
+        d.paymentReference = "x".repeat(141);
+        g = InvoiceRenderer.generate(template, layoutWithCodes(), d, DE, PdfStandardProfile.PDFA_3U, List.of());
+        Assertions.assertNull(g.pdf());
+        Assertions.assertTrue(has(g, Problem.Severity.ERROR, "141"), g.render().problems().toString());
+    }
+
+    /**
+     * The preview of the layout editor shows a code.
+     */
+    @Test
+    void test_sampleHasPaymentCode() {
+        Assertions.assertNotNull(InvoiceRenderer.content(SampleInvoice.create(3), DE).values.get("paymentCode"));
     }
 
     @Test

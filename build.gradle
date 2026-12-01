@@ -11,12 +11,6 @@ version = '3.1'
 
 
 repositories {
-    // Own libraries (jSVGIcon) can come from the local Maven repository before they are released.
-    mavenLocal {
-        content {
-            includeGroup 'io.github.bweng20'
-        }
-    }
     mavenCentral()
 }
 
@@ -48,7 +42,10 @@ tasks.withType(Javadoc).configureEach {
 dependencies {
 
     implementation "com.formdev:flatlaf:3.7.2"
+    implementation "com.formdev:flatlaf-fonts-inter:4.1"
+    implementation "com.formdev:flatlaf-fonts-jetbrains-mono:2.304"
     implementation "com.formdev:flatlaf-fonts-roboto:2.137"
+    implementation "com.formdev:flatlaf-fonts-roboto-mono:3.000"
     implementation "io.github.bweng20:jSVGIcon:1.7"
 
     implementation 'org.bouncycastle:bcprov-jdk18on:1.86'
@@ -70,6 +67,9 @@ dependencies {
     implementation 'org.slf4j:slf4j-nop:2.0.20'
     // Seller presets (sellers.json). Version used by Mustang, otherwise Gradle silently upgrades.
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.4'
+
+    // Creates and reads QR codes. Only the core, it has no dependencies.
+    implementation 'com.google.zxing:core:3.5.4'
 
     implementation("info.picocli:picocli:${picocliVersion}")
     annotationProcessor("info.picocli:picocli-codegen:${picocliVersion}")

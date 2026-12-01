@@ -67,6 +67,63 @@ class PartyPresetsTest {
                 "new entries are offered in both roles");
     }
 
+    /**
+     * An invoice knows no templates: updating a preset with its seller keeps them, and the customer number of a
+     * party that is also a buyer.
+     */
+    @Test
+    void templatesAreKept() throws Exception {
+        Party preset = party("ACME", null, "Main St 1", "Munich");
+        preset.referenceTemplate = "Rechnung {number}";
+        preset.termsTemplate = "Zahlbar bis {dueDate}";
+        preset.noteTemplate = "Danke";
+        preset.customerId = "KD-12";
+        Party other = preset.copy();
+        Assertions.assertTrue(preset.sameData(other));
+        other.noteTemplate = null;
+        Assertions.assertFalse(preset.sameData(other));
+        other = preset.copy();
+        other.customerId = null;
+        Assertions.assertFalse(preset.sameData(other));
+
+        Path file = dir.resolve("parties.json");
+        InvoiceData.saveParties(file, List.of(preset));
+        List<Party> loaded = InvoiceData.loadParties(file);
+        Assertions.assertTrue(preset.sameData(loaded.get(0)));
+
+        Party fromInvoice = party("ACME", null, "Side St 2", "Munich");
+        Party updated = PartyPresets.applyProposal(loaded, fromInvoice, null, Role.SELLER);
+        Assertions.assertSame(loaded.get(0), updated);
+        Assertions.assertEquals("Side St 2", updated.street);
+        Assertions.assertEquals("Rechnung {number}", updated.referenceTemplate);
+        Assertions.assertEquals("Zahlbar bis {dueDate}", updated.termsTemplate);
+        Assertions.assertEquals("Danke", updated.noteTemplate);
+        Assertions.assertEquals("KD-12", updated.customerId);
+        // As buyer the number is a value of the invoice.
+        fromInvoice.customerId = "KD-13";
+        Assertions.assertEquals("KD-13",
+                PartyPresets.applyProposal(loaded, fromInvoice, null, Role.BUYER).customerId);
+        Assertions.assertEquals("Danke", updated.noteTemplate);
+    }
+
+    /**
+     * Stored, copied and recognized as a change; a preset of an older version has none.
+     */
+    @Test
+    void state() throws Exception {
+        Party p = party("ACME", null, "Main St 1", "Munich");
+        Party without = p.copy();
+        p.state = "Bayern";
+        Assertions.assertFalse(p.sameData(without));
+        Assertions.assertEquals("Bayern", p.copy().state);
+
+        Path file = dir.resolve("parties.json");
+        InvoiceData.saveParties(file, List.of(p, without));
+        List<Party> loaded = InvoiceData.loadParties(file);
+        Assertions.assertEquals("Bayern", loaded.get(0).state);
+        Assertions.assertNull(loaded.get(1).state);
+    }
+
     @Test
     void missingFlagsMeanBothRoles() throws Exception {
         Path file = dir.resolve("parties.json");

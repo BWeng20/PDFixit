@@ -5,11 +5,14 @@ import com.bw.pdfixit.BuildVersion;
 import com.bw.pdfixit.DocumentInformation;
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.PdfStandardProfile;
+import com.bw.pdfixit.QrCodes;
 import com.bw.pdfixit.fonts.ImportedFont;
 import com.bw.pdfixit.fonts.ImportedFonts;
 import com.bw.pdfixit.invoice.EInvoice;
 import com.bw.pdfixit.invoice.InvoiceData;
 import com.bw.pdfixit.invoice.Party;
+import com.bw.pdfixit.invoice.PaymentCode;
+import com.bw.pdfixit.invoice.TextTemplate;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
@@ -22,8 +25,10 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.ArrayList;
 import java.util.Currency;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Turns an invoice into what the engine prints ({@link InvoiceContent}), formatted in the printed language, and
@@ -155,24 +160,32 @@ public final class InvoiceRenderer {
         Formats f = new Formats(language, d.currency);
         InvoiceContent c = new InvoiceContent();
         // Brings the XML and the amounts of profiles without items (they follow a change of the profile) up to date.
-        d.totals();
+        c.due = d.totals().due();
+        put(c, LayoutField.DUE.id, f.money(c.due));
         // MINIMUM is the only profile without a note.
         boolean minimum = !d.supports(InvoiceData.Field.NOTE);
         put(c, "number", d.number);
-        put(c, "issueDate", f.date(d.issueDate));
+        putDate(c, "issueDate", d.issueDate, f);
         if (d.supports(InvoiceData.Field.DELIVERY_DATE))
-            put(c, "deliveryDate", f.date(d.deliveryDate));
+            putDate(c, "deliveryDate", d.deliveryDate, f);
         if (d.supports(InvoiceData.Field.PERIOD)) {
-            put(c, "periodStart", f.date(d.periodStart));
-            put(c, "periodEnd", f.date(d.periodEnd));
+            put(c, "period", TextTemplate.period(f.date(d.periodStart), f.date(d.periodEnd), language));
+            putDate(c, "periodStart", d.periodStart, f);
+            putDate(c, "periodEnd", d.periodEnd, f);
         }
         if (d.supports(InvoiceData.Field.PAYMENT)) {
-            put(c, "dueDate", f.date(d.dueDate));
-            put(c, "paymentTerms", d.paymentTerms);
+            putDate(c, "dueDate", d.dueDate, f);
+            put(c, "paymentTerms", d.paymentTermsText());
+            put(c, "paymentReference", d.remittance());
         }
+        PaymentCode.Result payment = PaymentCode.of(d);
+        if (payment.code() != null)
+            c.values.put(LayoutField.PAYMENT_CODE.id, payment.code().payload());
+        else
+            c.noPaymentCode = payment;
         put(c, "buyerReference", d.buyerReference);
         if (d.supports(InvoiceData.Field.NOTE))
-            put(c, "note", d.note);
+            put(c, "note", d.noteText());
         if (!minimum)
             put(c, "vatExemptionReason", d.vatExemptionReason);
 
@@ -183,6 +196,7 @@ public final class InvoiceRenderer {
             put(c, "seller.street", s.street);
             put(c, "seller.zip", s.zip);
             put(c, "seller.city", s.city);
+            put(c, "seller.state", s.state);
         }
         put(c, "seller.country", f.country(s.country));
         put(c, "seller.vatId", s.vatId);
@@ -203,9 +217,11 @@ public final class InvoiceRenderer {
         boolean buyerDetails = d.supports(InvoiceData.Field.BUYER_DETAILS);
         put(c, "buyer.name", b.name);
         if (buyerDetails) {
+            put(c, "buyer.customerId", b.customerId);
             put(c, "buyer.street", b.street);
             put(c, "buyer.zip", b.zip);
             put(c, "buyer.city", b.city);
+            put(c, "buyer.state", b.state);
             put(c, "buyer.country", f.country(b.country));
             put(c, "buyer.vatId", b.vatId);
             put(c, "buyer.taxId", b.taxId);
@@ -239,8 +255,16 @@ public final class InvoiceRenderer {
             c.values.put(id, value.trim());
     }
 
+    private static void putDate(InvoiceContent c, String id, LocalDate date, Formats f) {
+        if (date == null)
+            return;
+        put(c, id, f.date(date));
+        c.dates.put(id, date);
+    }
+
     /**
-     * Name, street, zip and city, country: one item per line.
+     * Name, street, zip and city, country: one item per line. The state is not part of it, as in German addresses; it
+     * has a field of its own.
      */
     private static String address(Party p, boolean details, boolean withCountry, Formats f) {
         List<String> lines = new ArrayList<>();
@@ -340,7 +364,45 @@ public final class InvoiceRenderer {
             pdf = os.toByteArray();
         }
         EInvoice.Validation validation = EInvoice.validate(pdf, isSet(data.number) ? data.number : "invoice");
-        return new Generated(pdf, render, validation);
+        List<Problem> problems = new ArrayList<>(render.problems());
+        problems.addAll(checkCodes(pdf, layout, content, render.placements()));
+        return new Generated(pdf, new TemplateEngine.Result(render.pdf(), render.pageCount(), problems,
+                render.choiceNeeded(), render.placements(), render.pictures()), validation);
+    }
+
+    /**
+     * Reads the pages with a payment code again, as a scanner would do: something may cover the code, or the template
+     * may have a payment code of its own with other data.
+     *
+     * @return The warnings.
+     */
+    static List<Problem> checkCodes(byte[] pdf, Layout layout, InvoiceContent content, List<Placement> placements)
+            throws IOException {
+        List<Problem> problems = new ArrayList<>();
+        String expected = content.values.get(LayoutField.PAYMENT_CODE.id);
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            Map<Integer, List<QrCodes.Found>> pages = new HashMap<>();
+            for (Placement p : placements) {
+                Element e = (p.fixed() ? layout.fields : layout.parts).get(p.index());
+                if (!e.isCode())
+                    continue;
+                boolean first = !pages.containsKey(p.page());
+                if (first)
+                    pages.put(p.page(), QrCodes.find(doc, p.page() - 1));
+                boolean readable = false;
+                for (QrCodes.Found f : pages.get(p.page())) {
+                    readable |= f.text().equals(expected)
+                            && p.area().contains(f.area().getCenterX(), f.area().getCenterY());
+                    if (first && PaymentCode.isPaymentCode(f.text()) && !f.text().equals(expected))
+                        problems.add(new Problem(Problem.Severity.WARNING,
+                                I18n.t("template.code.other", p.page()), e, p.page()));
+                }
+                if (!readable)
+                    problems.add(new Problem(Problem.Severity.WARNING,
+                            I18n.t("template.code.unreadable", p.page()), e, p.page()));
+            }
+        }
+        return problems;
     }
 
     /**

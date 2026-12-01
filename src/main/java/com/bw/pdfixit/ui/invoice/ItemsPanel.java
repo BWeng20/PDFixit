@@ -114,7 +114,9 @@ class ItemsPanel extends JPanel {
 
         DecimalRenderer decimal = new DecimalRenderer(0, this::lineModified);
         DecimalRenderer money = new DecimalRenderer(2, this::lineModified);
-        table.getColumnModel().getColumn(COL_NAME).setCellRenderer(new MarkingRenderer(this::lineModified));
+        MarkingRenderer name = new MarkingRenderer(this::lineModified);
+        name.setToolTipText(I18n.t("editor.newLine.tip"));
+        LinesCells.install(table, COL_NAME, name);
         table.getColumnModel().getColumn(COL_QUANTITY).setCellRenderer(decimal);
         table.getColumnModel().getColumn(COL_VAT).setCellRenderer(decimal);
         table.getColumnModel().getColumn(COL_PRICE).setCellRenderer(money);
@@ -537,6 +539,7 @@ class ItemsPanel extends JPanel {
 
         MarkingRenderer(BiPredicate<Integer, Integer> modified) {
             this.modified = modified;
+            LinesCells.plainText(this);
         }
 
         @Override

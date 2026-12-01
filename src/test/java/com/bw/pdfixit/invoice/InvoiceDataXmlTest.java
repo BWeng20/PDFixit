@@ -209,6 +209,249 @@ class InvoiceDataXmlTest {
         Assertions.assertDoesNotThrow(() -> EInvoice.attachXmlStrict(EInvoiceTest.plainPdf(1), s.getBytes(StandardCharsets.UTF_8)));
     }
 
+    /**
+     * The templates of the seller fill the texts that are empty, in the XML and in the payment code.
+     */
+    @Test
+    void templates_fillEmptyTexts() throws Exception {
+        InvoiceData d = InvoiceDataTest.sample();
+        d.paymentTerms = null;
+        d.buyer.customerId = "KD-12";
+        d.periodStart = LocalDate.of(2024, 9, 1);
+        d.periodEnd = LocalDate.of(2024, 9, 30);
+        d.seller.referenceTemplate = "Rechnung {number}[, Kunde {buyer.customerId}] {period}";
+        d.seller.termsTemplate = "Zahlbar bis {dueDate:dd.MM.yyyy}: {due}";
+        d.seller.noteTemplate = "Leistungen {period:MM/yyyy}";
+        byte[] xml = d.toXml();
+        InvoiceData r = InvoiceData.fromXml(xml);
+        // No dash and dates that don't depend on a language: it is for the bank.
+        String reference = "Rechnung T-2024-17, Kunde KD-12 2024-09-01 - 2024-09-30";
+        Assertions.assertEquals(reference, r.paymentReference);
+        // The amount due is the new one, although the sums were never calculated before.
+        Assertions.assertEquals("Zahlbar bis 15.10.2024: 931.15 EUR", r.paymentTerms);
+        Assertions.assertEquals("Leistungen 09/2024", r.note);
+        Assertions.assertEquals(reference, PaymentCode.of(d).code().text());
+        Assertions.assertEquals(reference, PaymentCode.of(r).code().text());
+        Assertions.assertDoesNotThrow(() -> EInvoice.attachXmlStrict(EInvoiceTest.plainPdf(1), xml));
+
+        // They follow the invoice, the fields stay empty.
+        Assertions.assertNull(d.paymentReference);
+        d.number = "T-2024-18";
+        d.buyer.customerId = null;
+        d.lines.remove(1);
+        r = InvoiceData.fromXml(d.toXml());
+        Assertions.assertEquals("Rechnung T-2024-18 2024-09-01 - 2024-09-30", r.paymentReference);
+        Assertions.assertEquals("Zahlbar bis 15.10.2024: 904.40 EUR", r.paymentTerms);
+
+        // A text of the invoice wins, and is no template.
+        d.paymentReference = "{number} [x]";
+        d.note = "Own note";
+        r = InvoiceData.fromXml(d.toXml());
+        Assertions.assertEquals("{number} [x]", r.paymentReference);
+        Assertions.assertEquals("Own note", r.note);
+        Assertions.assertEquals("{number} [x]", d.remittance());
+
+        // A profile without these texts.
+        d = InvoiceDataTest.sample();
+        d.seller.referenceTemplate = "Rechnung {number}";
+        d.profile = InvoiceData.PROFILE_MINIMUM;
+        Assertions.assertEquals("T-2024-17", d.remittance());
+        Assertions.assertFalse(new String(d.toXml(), StandardCharsets.UTF_8).contains("PaymentReference"));
+    }
+
+    /**
+     * An invoice that was read is not changed by the templates, also not if the seller had them before.
+     */
+    @Test
+    void templates_neverChangeAnInvoiceThatWasRead() throws Exception {
+        InvoiceData source = InvoiceDataTest.sample();
+        source.buyer.name = "{number} GmbH [x]";
+        source.note = "{unknown} [";
+        byte[] xml = source.toXml();
+        InvoiceData read = InvoiceData.fromXml(xml);
+        read.seller.referenceTemplate = "Rechnung {number}";
+        read.seller.noteTemplate = "{broken";
+        Assertions.assertEquals(List.of(), read.check());
+        InvoiceData again = InvoiceData.fromXml(read.toXml());
+        Assertions.assertNull(again.paymentReference);
+        Assertions.assertEquals("{unknown} [", again.note);
+        Assertions.assertEquals("{number} GmbH [x]", again.buyer.name);
+
+        // The wizard starts with the seller of the last invoice, then an XML is chosen: maybe of another seller.
+        InvoiceData d = new InvoiceData();
+        d.seller.referenceTemplate = "Rechnung {number}";
+        d.seller.termsTemplate = "Terms";
+        d.seller.noteTemplate = "Note";
+        d.replaceXml(xml);
+        Assertions.assertNull(d.seller.referenceTemplate);
+        Assertions.assertNull(d.seller.termsTemplate);
+        Assertions.assertNull(d.seller.noteTemplate);
+        // The templates of its own seller are not used, either.
+        d.seller.referenceTemplate = "Rechnung {number}";
+        Assertions.assertEquals("T-2024-17", d.remittance());
+        Assertions.assertFalse(new String(d.toXml(), StandardCharsets.UTF_8).contains("PaymentReference"));
+    }
+
+    /**
+     * The user empties one text of an invoice that was read: only this one is made of its template.
+     */
+    @Test
+    void templates_forASingleText() throws Exception {
+        InvoiceData source = InvoiceDataTest.sample();
+        source.paymentReference = "from XML";
+        source.paymentTerms = null;
+        source.note = null;
+        InvoiceData d = InvoiceData.fromXml(source.toXml());
+        d.seller.referenceTemplate = "Rechnung {number}";
+        d.seller.termsTemplate = "Terms";
+        d.seller.noteTemplate = "{broken";
+        // Its own text is kept.
+        d.templateTexts.add(InvoiceData.TemplateText.REFERENCE);
+        Assertions.assertEquals("from XML", InvoiceData.fromXml(d.toXml()).paymentReference);
+        d.paymentReference = "";
+        Assertions.assertEquals("Rechnung T-2024-17", d.remittance());
+        InvoiceData r = InvoiceData.fromXml(d.toXml());
+        Assertions.assertEquals("Rechnung T-2024-17", r.paymentReference);
+        Assertions.assertNull(r.paymentTerms);
+        Assertions.assertNull(r.note);
+        // A template that is not used is not checked.
+        Assertions.assertEquals(List.of(), d.check());
+        d.templateTexts.add(InvoiceData.TemplateText.NOTE);
+        Assertions.assertEquals(1, d.check().size());
+    }
+
+    @Test
+    void templates_errorsAreProblems() {
+        InvoiceData d = InvoiceDataTest.sample();
+        d.seller.referenceTemplate = "Rechnung {numer}";
+        List<String> problems = d.check();
+        Assertions.assertEquals(1, problems.size(), problems.toString());
+        Assertions.assertTrue(problems.get(0).contains("Payment reference") && problems.get(0).contains("numer"),
+                problems.toString());
+        Assertions.assertEquals("T-2024-17", d.remittance());
+        // It is not used.
+        d.paymentReference = "x";
+        Assertions.assertEquals(List.of(), d.check());
+
+        // Payment terms of a template are enough (BR-CO-25), if they give a text.
+        d = InvoiceDataTest.sample();
+        d.dueDate = null;
+        d.paymentTerms = null;
+        Assertions.assertEquals(1, d.check().size());
+        d.seller.termsTemplate = "[{dueDate}]";
+        Assertions.assertEquals(1, d.check().size());
+        d.seller.termsTemplate = "Zahlbar sofort";
+        Assertions.assertEquals(List.of(), d.check());
+    }
+
+    /**
+     * Every field can be used, the tables and the texts made of templates can't.
+     */
+    @Test
+    void templates_fields() {
+        InvoiceData d = com.bw.pdfixit.template.SampleInvoice.create(1);
+        d.totals();
+        for (String field : InvoiceData.TEMPLATE_FIELDS)
+            if (!List.of("buyer.contactName", "buyer.phone", "buyer.iban").contains(field))
+                Assertions.assertFalse(d.fill("{" + field + "}").isBlank(), field);
+        Assertions.assertTrue(com.bw.pdfixit.template.LayoutField.textFields().containsAll(InvoiceData.TEMPLATE_FIELDS));
+        for (String field : List.of("note", "paymentTerms", "paymentReference", "lines", "paymentCode"))
+            Assertions.assertThrows(IllegalArgumentException.class, () -> d.fill("{" + field + "}"), field);
+    }
+
+    /**
+     * BT-46 in every profile. An identifier with a scheme stays the only one.
+     */
+    @Test
+    void customerId_isWrittenReadAndValid() throws Exception {
+        for (String profile : List.of(InvoiceData.PROFILE_XRECHNUNG, InvoiceData.PROFILE_EXTENDED,
+                InvoiceData.PROFILE_EN16931, InvoiceData.PROFILE_BASIC, InvoiceData.PROFILE_BASIC_WL,
+                InvoiceData.PROFILE_MINIMUM)) {
+            InvoiceData d = InvoiceDataTest.sample();
+            d.profile = profile;
+            d.buyer.customerId = "KD-12";
+            // Only for the buyer.
+            d.seller.customerId = "KD-99";
+            byte[] xml = d.toXml();
+            boolean details = !InvoiceData.PROFILE_MINIMUM.equals(profile);
+            InvoiceData r = InvoiceData.fromXml(xml);
+            Assertions.assertEquals(details ? "KD-12" : null, r.buyer.customerId, profile);
+            Assertions.assertNull(r.seller.customerId, profile);
+            Assertions.assertFalse(new String(xml, StandardCharsets.UTF_8).contains("KD-99"), profile);
+            Assertions.assertDoesNotThrow(() -> EInvoice.attachXmlStrict(EInvoiceTest.plainPdf(1), xml), profile);
+            r.buyer.customerId = " ";
+            Assertions.assertFalse(new String(r.toXml(), StandardCharsets.UTF_8).contains("KD-12"), profile);
+        }
+
+        InvoiceData d = InvoiceDataTest.sample();
+        d.buyer.customerId = "4000001000005";
+        String global = new String(d.toXml(), StandardCharsets.UTF_8).replace("<ram:ID>4000001000005</ram:ID>",
+                "<ram:GlobalID schemeID=\"0088\">4000001000005</ram:GlobalID>");
+        Assertions.assertTrue(global.contains("GlobalID"), global);
+        InvoiceData r = InvoiceData.fromXml(global.getBytes(StandardCharsets.UTF_8));
+        Assertions.assertEquals("4000001000005", r.buyer.customerId);
+        r.buyer.customerId = "4000001000012";
+        String changed = new String(r.toXml(), StandardCharsets.UTF_8);
+        Assertions.assertTrue(changed.contains("<ram:GlobalID schemeID=\"0088\">4000001000012</ram:GlobalID>"), changed);
+        Assertions.assertFalse(changed.contains("<ram:ID>4000001000012"), changed);
+    }
+
+    /**
+     * BT-83 in every profile: valid, and only written if the profile has it. The invoice number replaces it, but it
+     * is not written as BT-83.
+     */
+    @Test
+    void paymentReference_isWrittenReadAndValid() throws Exception {
+        for (String profile : List.of(InvoiceData.PROFILE_XRECHNUNG, InvoiceData.PROFILE_EXTENDED,
+                InvoiceData.PROFILE_EN16931, InvoiceData.PROFILE_BASIC, InvoiceData.PROFILE_BASIC_WL,
+                InvoiceData.PROFILE_MINIMUM)) {
+            InvoiceData d = InvoiceDataTest.sample();
+            d.profile = profile;
+            Assertions.assertEquals("T-2024-17", d.remittance());
+            Assertions.assertFalse(new String(d.toXml(), StandardCharsets.UTF_8).contains("PaymentReference"), profile);
+
+            d.paymentReference = "Kunde 12";
+            byte[] xml = d.toXml();
+            InvoiceData r = InvoiceData.fromXml(xml);
+            boolean payment = !InvoiceData.PROFILE_MINIMUM.equals(profile);
+            Assertions.assertEquals(payment ? "Kunde 12" : null, r.paymentReference, profile);
+            Assertions.assertEquals(payment ? "Kunde 12" : "T-2024-17", d.remittance(), profile);
+            Assertions.assertDoesNotThrow(() -> EInvoice.attachXmlStrict(EInvoiceTest.plainPdf(1), xml), profile);
+
+            r.paymentReference = " ";
+            Assertions.assertFalse(new String(r.toXml(), StandardCharsets.UTF_8).contains("PaymentReference"), profile);
+            Assertions.assertEquals("T-2024-17", r.remittance());
+        }
+    }
+
+    /**
+     * BT-39 and BT-54 in every profile: valid, and only written if the profile has an address.
+     */
+    @Test
+    void state_isWrittenReadAndValid() throws Exception {
+        for (String profile : List.of(InvoiceData.PROFILE_XRECHNUNG, InvoiceData.PROFILE_EXTENDED,
+                InvoiceData.PROFILE_EN16931, InvoiceData.PROFILE_BASIC, InvoiceData.PROFILE_BASIC_WL, InvoiceData.PROFILE_MINIMUM)) {
+            InvoiceData d = InvoiceDataTest.sample();
+            d.profile = profile;
+            d.seller.state = "Bayern";
+            d.buyer.state = "Tirol";
+            byte[] xml = d.toXml();
+            InvoiceData r = InvoiceData.fromXml(xml);
+            boolean address = !InvoiceData.PROFILE_MINIMUM.equals(profile);
+            Assertions.assertEquals(address ? "Bayern" : null, r.seller.state, profile);
+            Assertions.assertEquals(address ? "Tirol" : null, r.buyer.state, profile);
+            Assertions.assertEquals(address, new String(xml, StandardCharsets.UTF_8).contains("CountrySubDivisionName"),
+                    profile);
+            Assertions.assertDoesNotThrow(() -> EInvoice.attachXmlStrict(EInvoiceTest.plainPdf(1), xml), profile);
+
+            // Emptied: the element is removed.
+            r.seller.state = " ";
+            r.buyer.state = null;
+            Assertions.assertFalse(new String(r.toXml(), StandardCharsets.UTF_8).contains("CountrySubDivisionName"),
+                    profile);
+        }
+    }
+
     @Test
     void genericFields() throws Exception {
         InvoiceData d = InvoiceData.fromXml(invoiceWithHiddenData(3));
@@ -294,6 +537,40 @@ class InvoiceDataXmlTest {
         Assertions.assertTrue(back.contains("billing@example.com"), back);
     }
 
+    /**
+     * Without a delivery date its element is empty. The schema demands it, so the warning about it is not shown. A
+     * warning about another empty element is, and the report has both.
+     */
+    @Test
+    void emptyDelivery_isNoWarning() throws Exception {
+        InvoiceData d = InvoiceDataTest.sample();
+        d.deliveryDate = null;
+        for (String profile : List.of(InvoiceData.PROFILE_EN16931, InvoiceData.PROFILE_EXTENDED,
+                InvoiceData.PROFILE_BASIC)) {
+            d.profile = profile;
+            EInvoice.Validation v = EInvoice.validate(EInvoice.attachXml(EInvoiceTest.plainPdf(1), d.toXml()), "x");
+            Assertions.assertTrue(v.valid(), profile + v.messages());
+            Assertions.assertEquals(List.of(), v.messages(), profile);
+            Assertions.assertTrue(v.report().contains("PEPPOL-EN16931-R008"), profile);
+        }
+
+        d.profile = InvoiceData.PROFILE_EN16931;
+        String xml = new String(d.toXml(), StandardCharsets.UTF_8);
+        String empty = xml.replaceFirst("<ram:LineOne>[^<]+</ram:LineOne>", "<ram:LineOne></ram:LineOne>");
+        Assertions.assertNotEquals(xml, empty);
+        EInvoice.Validation v = EInvoice.validate(
+                EInvoice.attachXml(EInvoiceTest.plainPdf(1), empty.getBytes(StandardCharsets.UTF_8)), "x");
+        Assertions.assertEquals(1, v.messages().size(), v.messages().toString());
+        Assertions.assertTrue(v.messages().get(0).contains("R008") && v.messages().get(0).contains("LineOne"),
+                v.messages().toString());
+
+        // Without the element the invoice is not valid: it can't be left out.
+        String without = xml.replaceAll("<ram:ApplicableHeaderTradeDelivery\\s*/>", "");
+        Assertions.assertNotEquals(xml, without);
+        Assertions.assertFalse(EInvoice.validate(
+                EInvoice.attachXml(EInvoiceTest.plainPdf(1), without.getBytes(StandardCharsets.UTF_8)), "x").valid());
+    }
+
     @Test
     void servicePeriod_isWrittenReadAndValid() throws Exception {
         for (String profile : List.of(InvoiceData.PROFILE_EN16931, "urn:cen.eu:en16931:2017#compliant#urn:factur-x.eu:1p0:basic",
@@ -351,7 +628,176 @@ class InvoiceDataXmlTest {
     }
 
     @Test
-    void buyerPaymentDefaults_onlyFillEmptyValues()  {
+    void buyerPaymentDefaults_followBuyerAndIssueDate() throws Exception {
+        java.time.LocalDate issue = java.time.LocalDate.of(2026, 12, 2);
+        InvoiceData d = InvoiceDataTest.sample();
+        d.paymentTerms = null;
+        d.dueDate = null;
+        d.issueDate = issue;
+        Assertions.assertFalse(d.updateDueDate());
+        d.buyer.paymentTerms = " 31 days ";
+        d.buyer.paymentDays = 31;
+        Assertions.assertTrue(d.applyBuyerPaymentDefaults());
+        Assertions.assertFalse(d.applyBuyerPaymentDefaults());
+        Assertions.assertEquals(issue.plusDays(31), d.dueDate);
+
+        // Another issue date, also if there is none for a moment.
+        d.issueDate = null;
+        Assertions.assertFalse(d.updateDueDate());
+        Assertions.assertEquals(issue.plusDays(31), d.dueDate);
+        d.issueDate = java.time.LocalDate.of(2027, 1, 15);
+        Assertions.assertTrue(d.updateDueDate());
+        Assertions.assertFalse(d.updateDueDate());
+        Assertions.assertEquals(java.time.LocalDate.of(2027, 2, 15), d.dueDate);
+
+        // Another buyer, also one without terms and days.
+        d.buyer.paymentTerms = "14 days";
+        d.buyer.paymentDays = 14;
+        Assertions.assertTrue(d.applyBuyerPaymentDefaults());
+        Assertions.assertEquals("14 days", d.paymentTerms);
+        Assertions.assertEquals(java.time.LocalDate.of(2027, 1, 29), d.dueDate);
+        d.buyer.paymentTerms = null;
+        d.buyer.paymentDays = null;
+        Assertions.assertTrue(d.applyBuyerPaymentDefaults());
+        Assertions.assertNull(d.paymentTerms);
+        Assertions.assertNull(d.dueDate);
+        d.issueDate = issue;
+        Assertions.assertFalse(d.updateDueDate());
+        Assertions.assertNull(d.dueDate);
+
+        // The buyer was chosen before there was an issue date.
+        d.issueDate = null;
+        d.buyer.paymentDays = 10;
+        Assertions.assertFalse(d.applyBuyerPaymentDefaults());
+        d.issueDate = issue;
+        Assertions.assertTrue(d.updateDueDate());
+        Assertions.assertEquals(issue.plusDays(10), d.dueDate);
+
+        // Removed by the user: not by the issue date, but by another buyer.
+        d.dueDate = null;
+        d.issueDate = issue.plusDays(1);
+        Assertions.assertFalse(d.updateDueDate());
+        Assertions.assertNull(d.dueDate);
+        Assertions.assertTrue(d.applyBuyerPaymentDefaults());
+        Assertions.assertEquals(issue.plusDays(11), d.dueDate);
+
+        // Entered by the user: stays, also with other values of the buyer.
+        d.dueDate = issue.plusDays(3);
+        d.paymentTerms = "My terms";
+        d.issueDate = issue;
+        Assertions.assertFalse(d.updateDueDate());
+        d.buyer.paymentTerms = "Other";
+        d.buyer.paymentDays = 5;
+        Assertions.assertFalse(d.applyBuyerPaymentDefaults());
+        Assertions.assertEquals(issue.plusDays(3), d.dueDate);
+        Assertions.assertEquals("My terms", d.paymentTerms);
+
+        // The values of a loaded invoice are not changed, even if they are the same as those of the buyer.
+        d.dueDate = null;
+        d.paymentTerms = null;
+        Assertions.assertTrue(d.applyBuyerPaymentDefaults());
+        d.replaceXml(d.toXml());
+        Assertions.assertEquals(issue.plusDays(5), d.dueDate);
+        d.issueDate = issue.plusDays(1);
+        Assertions.assertFalse(d.updateDueDate());
+        d.buyer.paymentTerms = "Again other";
+        d.buyer.paymentDays = 6;
+        Assertions.assertFalse(d.applyBuyerPaymentDefaults());
+        Assertions.assertEquals(issue.plusDays(5), d.dueDate);
+        Assertions.assertEquals("Other", d.paymentTerms);
+
+        // The profile has no payment terms.
+        InvoiceData minimum = InvoiceData.fromXml(EInvoiceTest.sampleXml());
+        minimum.buyer.paymentDays = 5;
+        Assertions.assertFalse(minimum.applyBuyerPaymentDefaults());
+        Assertions.assertFalse(minimum.updateDueDate());
+        Assertions.assertNull(minimum.dueDate);
+    }
+
+    /**
+     * A new invoice from the XML of another one: no buyer is chosen, but there is a preset for it.
+     */
+    @Test
+    void useBuyerPreset_forAnInvoiceFromXml() throws Exception {
+        java.time.LocalDate issue = java.time.LocalDate.of(2026, 12, 2);
+        Party preset = new Party();
+        preset.paymentTerms = "Net 31 days";
+        preset.paymentDays = 31;
+        InvoiceData source = InvoiceDataTest.sample();
+        source.issueDate = issue;
+        source.dueDate = null;
+        source.paymentTerms = "Terms of the file";
+
+        // A missing due date is calculated, and follows the issue date. The terms stay.
+        InvoiceData d = InvoiceDataTest.sample();
+        d.replaceXml(source.toXml());
+        Assertions.assertNull(d.dueDate);
+        Assertions.assertTrue(d.useBuyerPreset(preset));
+        Assertions.assertEquals(issue.plusDays(31), d.dueDate);
+        Assertions.assertEquals("Terms of the file", d.paymentTerms);
+        Assertions.assertEquals(issue.plusDays(31), InvoiceData.fromXml(d.toXml()).dueDate);
+        d.issueDate = issue.plusDays(10);
+        Assertions.assertTrue(d.updateDueDate());
+        Assertions.assertEquals(issue.plusDays(41), d.dueDate);
+
+        // The one of the preset follows, also the terms; e.g. the invoice of the last month.
+        source.dueDate = issue.plusDays(31);
+        source.paymentTerms = "Net 31 days";
+        d.replaceXml(source.toXml());
+        Assertions.assertFalse(d.useBuyerPreset(preset));
+        Assertions.assertEquals(issue.plusDays(31), d.dueDate);
+        d.issueDate = issue.plusMonths(1);
+        Assertions.assertTrue(d.updateDueDate());
+        Assertions.assertEquals(issue.plusMonths(1).plusDays(31), d.dueDate);
+        d.buyer.paymentTerms = "Net 14 days";
+        d.buyer.paymentDays = 14;
+        Assertions.assertTrue(d.applyBuyerPaymentDefaults());
+        Assertions.assertEquals("Net 14 days", d.paymentTerms);
+
+        // Another one stays.
+        source.dueDate = issue.plusDays(5);
+        d.replaceXml(source.toXml());
+        Assertions.assertFalse(d.useBuyerPreset(preset));
+        d.issueDate = issue.plusDays(1);
+        Assertions.assertFalse(d.updateDueDate());
+        Assertions.assertEquals(issue.plusDays(5), d.dueDate);
+
+        // No preset: nothing of the buyer before is used. Empty terms are not filled.
+        source.dueDate = null;
+        source.paymentTerms = null;
+        d.replaceXml(source.toXml());
+        Assertions.assertFalse(d.useBuyerPreset(null));
+        Assertions.assertNull(d.dueDate);
+        Assertions.assertNull(d.buyer.paymentDays);
+        Assertions.assertNull(d.buyer.paymentTerms);
+        Assertions.assertTrue(d.useBuyerPreset(preset));
+        Assertions.assertTrue(d.paymentTerms == null || d.paymentTerms.isEmpty());
+
+        // A preset without days, and no issue date yet.
+        d.replaceXml(source.toXml());
+        Assertions.assertFalse(d.useBuyerPreset(new Party()));
+        Assertions.assertNull(d.dueDate);
+        d.issueDate = null;
+        Assertions.assertFalse(d.useBuyerPreset(preset));
+        d.issueDate = issue;
+        Assertions.assertTrue(d.updateDueDate());
+        Assertions.assertEquals(issue.plusDays(31), d.dueDate);
+
+        // One that can't be read is not replaced.
+        source.dueDate = issue;
+        String xml = new String(source.toXml(), java.nio.charset.StandardCharsets.UTF_8);
+        int due = xml.indexOf("DueDateDateTime");
+        int value = xml.indexOf("20261202", due);
+        Assertions.assertTrue(due > 0 && value > due);
+        xml = xml.substring(0, value) + "someday" + xml.substring(value + 8);
+        d.replaceXml(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Assertions.assertNull(d.dueDate);
+        Assertions.assertFalse(d.useBuyerPreset(preset));
+        Assertions.assertNull(d.dueDate);
+    }
+
+    @Test
+    void buyerPaymentDefaults_keepValuesOfTheUser() {
         InvoiceData d = InvoiceDataTest.sample();
         d.paymentTerms = null;
         d.dueDate = null;
@@ -362,12 +808,13 @@ class InvoiceDataXmlTest {
         Assertions.assertEquals("Net 30 days", d.paymentTerms);
         Assertions.assertEquals(java.time.LocalDate.of(2026, 11, 28), d.dueDate);
 
-        // Values of the invoice are kept.
+        // Each of them on its own.
+        d.paymentTerms = "Net 30 days, 2 % discount";
         d.buyer.paymentTerms = "Other";
         d.buyer.paymentDays = 5;
-        Assertions.assertFalse(d.applyBuyerPaymentDefaults());
-        Assertions.assertEquals("Net 30 days", d.paymentTerms);
-        Assertions.assertEquals(java.time.LocalDate.of(2026, 11, 28), d.dueDate);
+        Assertions.assertTrue(d.applyBuyerPaymentDefaults());
+        Assertions.assertEquals("Net 30 days, 2 % discount", d.paymentTerms);
+        Assertions.assertEquals(java.time.LocalDate.of(2026, 11, 3), d.dueDate);
     }
 
     @Test

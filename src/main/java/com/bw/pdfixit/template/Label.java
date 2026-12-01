@@ -32,6 +32,11 @@ public class Label {
     public String text;
 
     /**
+     * True if the {@link #text} is a {@link com.bw.pdfixit.invoice.TextTemplate}, see {@link Element#template}.
+     */
+    public boolean template;
+
+    /**
      * The rectangle of a label that was moved, for a fixed field only. Null: the label stands at the default place.
      */
     public Rect rect;
@@ -57,6 +62,6 @@ public class Label {
      * True if only {@link #shown} and maybe the text differ from the defaults.
      */
     boolean isSimple() {
-        return rect == null && position == null && dx == 0;
+        return rect == null && position == null && dx == 0 && !template;
     }
 }

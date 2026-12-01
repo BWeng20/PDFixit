@@ -7,9 +7,9 @@ import com.bw.pdfixit.ui.wizard.Wizard;
 import javax.swing.SwingUtilities;
 
 /**
- * The E-Invoice wizard: a new invoice on a letterhead template, an invoice attached to an existing PDF, or an invoice
- * from an XML file; seller, buyer, items, payment, template and review in seven steps. The steps are made by
- * {@link InvoiceWizardSession}.
+ * The E-Invoice wizard: a new invoice on a letterhead template or on an empty page, an invoice attached to an existing
+ * PDF, or an invoice from an XML file; seller, buyer, items, payment, template and review in seven steps. The steps
+ * are made by {@link InvoiceWizardSession}.
  */
 public final class EInvoiceWizard implements Wizard {
 

@@ -24,21 +24,22 @@ class ContinuationChoiceTest {
 
     @Test
     void test_apply() throws Exception {
+        Path template = template();
         Layout l = Layout.din5008(Layout.Form.B);
-        ContinuationChoice.apply(l, Layout.Continuation.PAGE1, null);
+        ContinuationChoice.apply(l, Layout.Continuation.PAGE1, null, template);
         Assertions.assertEquals(Layout.Continuation.PAGE1, l.continuation);
         Assertions.assertNull(l.continuationFile);
 
         Path other = tmp.resolve("other.pdf");
-        ContinuationChoice.apply(l, Layout.Continuation.PDF, other);
+        ContinuationChoice.apply(l, Layout.Continuation.PDF, other, template);
         Assertions.assertEquals(Layout.Continuation.PDF, l.continuation);
         Assertions.assertEquals(other.toAbsolutePath().normalize(), l.continuationFile);
 
         // Another choice drops the file.
-        ContinuationChoice.apply(l, Layout.Continuation.BLANK, null);
+        ContinuationChoice.apply(l, Layout.Continuation.BLANK, null, template);
         Assertions.assertNull(l.continuationFile);
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> ContinuationChoice.apply(l, Layout.Continuation.PDF, null));
+                () -> ContinuationChoice.apply(l, Layout.Continuation.PDF, null, template));
     }
 
     @Test
@@ -70,7 +71,7 @@ class ContinuationChoiceTest {
         Layout l = TemplateEngineTest.layout();
         Assertions.assertTrue(TemplateEngineTest.render(onePage, l, TemplateEngineTest.content(40),
                 PdfStandardProfile.PDFA_3U).choiceNeeded());
-        ContinuationChoice.apply(l, Layout.Continuation.PAGE1, null);
+        ContinuationChoice.apply(l, Layout.Continuation.PAGE1, null, template());
         TemplateEngine.Result r = TemplateEngineTest.render(onePage, l, TemplateEngineTest.content(40),
                 PdfStandardProfile.PDFA_3U);
         TemplateEngineTest.assertNoProblems(r);

@@ -25,6 +25,7 @@ import java.util.Locale;
  * Generates the visible pages of an invoice from a template, a layout and the content:
  * <ol>
  * <li>prepare the template ({@link TemplatePreparer}: continuation PDF, PDF/A level, tags removed)</li>
+ * <li>put its pages on the paper of the layout ({@link PageFit})</li>
  * <li>lay out the body ({@link BodyFlow}), which gives the page count</li>
  * <li>build the pages: page 1 of the template, then copies of the page of the following pages</li>
  * <li>draw the fixed elements ({@link Overlay}) and the body on each page, now that the page count is known</li>
@@ -48,9 +49,10 @@ public final class TemplateEngine {
      *                     known: the template has one page and the layout has no {@link Layout#continuation} (or the
      *                     PDF it names can't be read). The user has to choose, then the engine runs again.
      * @param placements   Where labels and values were drawn (for the layout editor), empty if there is no PDF.
+     * @param pictures     The pictures of the layout that are in the PDF and their sizes, empty if there is no PDF.
      */
     public record Result(byte[] pdf, int pageCount, List<Problem> problems, boolean choiceNeeded,
-                         List<Placement> placements) {
+                         List<Placement> placements, List<PictureSize> pictures) {
         public boolean hasErrors() {
             return choiceNeeded || problems.stream().anyMatch(p -> p.severity() == Problem.Severity.ERROR);
         }
@@ -86,11 +88,14 @@ public final class TemplateEngine {
         }
         try (TemplatePreparer.Prepared prepared = TemplatePreparer.prepare(template, continuationPdf, level)) {
             PDDocument doc = prepared.document();
+            PageFit.apply(doc, layout, false);
             PDPage first = doc.getPage(0);
             Layout.Continuation source = source(layout, prepared.templatePages(), continuationPdf != null);
 
             Overlay overlay = new Overlay(doc, layout, language, fonts);
+            overlay.content = content;
             List<Problem> problems = overlay.problems();
+            checkPaymentCode(layout, content, problems);
             Region firstRegion = layout.region(false);
             Rect nextRegion = nextRegion(layout, source);
             List<List<BodyFlow.Placed>> body;
@@ -108,7 +113,7 @@ public final class TemplateEngine {
             }
             int n = body.size();
             if (n > 1 && source == null)
-                return new Result(null, n, problems, true, List.of());
+                return new Result(null, n, problems, true, List.of(), List.of());
 
             List<PDPage> pages = new ArrayList<>();
             pages.add(first);
@@ -138,8 +143,27 @@ public final class TemplateEngine {
                 PdfTagger.tagPages(doc);
             ByteArrayOutputStream os = new ByteArrayOutputStream();
             doc.save(os);
-            return new Result(os.toByteArray(), n, problems, false, List.copyOf(overlay.placements()));
+            return new Result(os.toByteArray(), n, problems, false, List.copyOf(overlay.placements()),
+                    overlay.pictures());
         }
+    }
+
+    /**
+     * Tells why a payment code of the layout is not printed. If it is printed, its remittance information must be
+     * readable, too: the payer checks the code with it.
+     */
+    private static void checkPaymentCode(Layout layout, InvoiceContent content, List<Problem> problems) {
+        if (!layout.has(LayoutField.PAYMENT_CODE))
+            return;
+        if (content.noPaymentCode != null) {
+            problems.add(new Problem(content.noPaymentCode.error() ? Problem.Severity.ERROR : Problem.Severity.WARNING,
+                    I18n.t("template.code.none", content.noPaymentCode.reason()), null));
+            return;
+        }
+        String reference = content.values.get(LayoutField.PAYMENT_REFERENCE.id);
+        if (reference != null && !reference.equals(content.values.get(LayoutField.NUMBER.id))
+                && !layout.has(LayoutField.PAYMENT_REFERENCE))
+            problems.add(new Problem(Problem.Severity.WARNING, I18n.t("template.code.reference", reference), null));
     }
 
     /**

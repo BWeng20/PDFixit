@@ -10,7 +10,7 @@ import java.awt.Component;
 /**
  * Vertical strip beside the page preview. On top the page counter between the small buttons for the previous and the
  * next page (they only select, like a spinner), then the round buttons: rotate, rotate all, move up, move down
- * (a page with an arrow: they change the order of the pages), images, redact, delete. At the bottom the zoom of the
+ * (a page with an arrow: they change the order of the pages), QR codes, images, redact, delete. At the bottom the zoom of the
  * pages: there are no controls above or below the pages, they keep the full height.
  * It has the background of the strip of the {@link SideTabs}, like the {@link ActionBar}: the controls around the
  * content are one family. The controls and what they do belong to the {@link UI}.
@@ -35,6 +35,7 @@ final class PageToolsStrip extends JPanel {
         add(ui.moveUp);
         add(ui.moveDown);
         add(Box.createVerticalStrut(groupGap));
+        add(ui.qrButton);
         add(ui.imagesButton);
         add(ui.redactButton);
         // Delete is destructive, it is apart from the others.

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Where the fields of an invoice go on the pages of a template: the layout file, a JSON beside the template PDF.<br>
@@ -85,8 +87,23 @@ public class Layout {
      * The two forms of DIN 5008: A with a small letterhead (address field from 27 mm), B with a large one (from 45 mm).
      */
     public enum Form {
-        A, B
+        A(87, 192), B(105, 210);
+
+        /**
+         * The fold marks in mm from the top of the page.
+         */
+        public final double upperFold, lowerFold;
+
+        Form(double upperFold, double lowerFold) {
+            this.upperFold = upperFold;
+            this.lowerFold = lowerFold;
+        }
     }
+
+    /**
+     * The limits of {@link #foldMarkLength} in mm. The address field of DIN 5008 starts 20 mm from the left.
+     */
+    public static final double MIN_FOLD_MARK = 1, MAX_FOLD_MARK = 20;
 
     /**
      * The number of pages of the template the layout was made for, null if unknown. Used to detect a template that was
@@ -98,6 +115,36 @@ public class Layout {
      * The size of the first page of the template in mm, null if unknown.
      */
     public Double pageWidth, pageHeight;
+
+    /**
+     * The size of the printed page 1, null for the size of the template. The page of the template is put on this
+     * paper, see {@link PageFit} and {@link #paperPosition}; all positions of the layout are on the paper. Change it
+     * with {@link PaperSetup}, which takes the elements along.
+     */
+    public PageSize paper;
+
+    /**
+     * Where the page of the template is placed on the {@link #paper} in its original size. Null to scale it to fit. Not
+     * used without a paper.
+     */
+    public Position paperPosition;
+
+    /**
+     * As {@link #paper}, for the following pages if they are made from a page of their own (page 2 of the template or
+     * another PDF). Otherwise it is not used: they have the paper of page 1. In the file it is only written if it
+     * differs from the one of page 1.
+     */
+    public PageSize nextPaper;
+
+    /**
+     * As {@link #paperPosition}, for {@link #nextPaper}.
+     */
+    public Position nextPaperPosition;
+
+    /**
+     * The value of "nextPaper" in the file for the size of the template.
+     */
+    private static final String TEMPLATE_PAPER = "template";
 
     /**
      * Null if not chosen yet: then page 2 of the template is used if it has one, otherwise the user is asked.
@@ -123,6 +170,11 @@ public class Layout {
     public final List<Region> regions = new ArrayList<>();
 
     /**
+     * The guides of the layout editor, they are not printed.
+     */
+    public final List<Guide> guides = new ArrayList<>();
+
+    /**
      * The flowing elements in their order.
      */
     public final List<Element> parts = new ArrayList<>();
@@ -136,6 +188,22 @@ public class Layout {
      * False to switch off the header row of the table.
      */
     public boolean tableHeader = true;
+
+    /**
+     * The lines and backgrounds of the table and the totals.
+     */
+    public TableStyle tableStyle = new TableStyle();
+
+    /**
+     * The form whose fold marks are printed on the first page, null for none.
+     */
+    public Form foldMarks;
+
+    /**
+     * The length of the fold marks from the left edge of the page, in mm. Most printers can't print the first 4 to
+     * 5 mm.
+     */
+    public double foldMarkLength = 8;
 
     /**
      * The pictures of the image elements by name.
@@ -197,6 +265,110 @@ public class Layout {
         return e;
     }
 
+    // ---------------------------------------------------------------------------------------------- modern invoice
+
+    /**
+     * The layout "modern invoice" for A4, for a page without a letterhead: everything is printed by the program. The
+     * sender is at the top right, the recipient at the left, date and number below the sender, then a heading and the
+     * items (without their position) on a light background. Bank account, tax numbers and contact are in the footer;
+     * the place left of them (15 to 47 mm, from 263 mm) is free.
+     */
+    public static Layout modern() {
+        Layout l = new Layout();
+        l.fields.add(bold(value("seller.name", 140, 19.9, 65, 5, 10)));
+        l.fields.add(value("seller.street", 140, 23.9, 65, 5, 10));
+        l.fields.add(value("seller.zip", 140, 27.9, 11, 5, 10));
+        l.fields.add(value("seller.city", 151, 27.9, 54, 5, 10));
+        l.fields.add(labelled(value("seller.phone", 140, 35.9, 65, 5, 10)));
+        l.fields.add(value("seller.email", 140, 40.2, 65, 5, 9));
+        Element sender = value("seller.address", 26, 50.2, 85, 3, 6);
+        sender.singleLine = true;
+        l.fields.add(sender);
+        l.fields.add(value("buyer.address", 26, 54.9, 85, 25, 10));
+
+        l.fields.add(bold(text("Datum", "Date", new Rect(131, 74.9, 25, 5), 10)));
+        l.fields.add(bold(text("Rechnungs-Nr.", "Invoice no.", new Rect(131, 79.9, 26, 5), 10)));
+        l.fields.add(rightAligned(value("issueDate", 157, 74.9, 37, 5, 10)));
+        l.fields.add(rightAligned(value("number", 157, 79.9, 37, 5, 10)));
+        l.fields.add(rightAligned(value("page", 157, 84.9, 37, 5, 10)));
+        l.fields.add(bold(text("Ihre Rechnung", "Your invoice", new Rect(26, 104, 100, 7), 14)));
+
+        l.fields.add(bold(text("Bankverbindung", "Bank details", new Rect(51, 271.7, 51, 4), 8)));
+        l.fields.add(value("seller.accountHolder", 51, 275.7, 51, 3.5, 8));
+        l.fields.add(labelled(value("seller.iban", 51, 279.2, 51, 3.5, 8)));
+        l.fields.add(labelled(value("seller.bic", 51, 282.7, 51, 3.5, 8)));
+        l.fields.add(bold(text("Steuerangaben", "Tax details", new Rect(104, 271.7, 41, 4), 8)));
+        l.fields.add(labelled(value("seller.vatId", 104, 275.7, 41, 3.5, 8)));
+        l.fields.add(labelled(value("seller.taxId", 104, 279.2, 41, 3.5, 8)));
+        // The label is the heading, so there is none without a contact.
+        Element contact = labelled(value("seller.contactName", 146, 275.7, 59, 3.5, 8));
+        contact.label.rect = new Rect(146, 271.7, 59, 4);
+        l.fields.add(contact);
+
+        l.fields.add(rightAligned(Element.field("number", true, new Rect(131, 20, 63, 5))));
+        l.fields.add(rightAligned(Element.field("page", true, new Rect(131, 25, 63, 5))));
+
+        l.regions.add(new Region(false, new Rect(26, 111.5, 168, 148.5)));
+        l.regions.add(new Region(true, new Rect(26, 35, 168, 225)));
+        l.parts.add(Element.field("lines"));
+        l.parts.add(Element.field("totals"));
+        for (String id : List.of("dueDate", "deliveryDate", "period", "buyerReference")) {
+            Element e = Element.field(id);
+            e.size = 9f;
+            l.parts.add(e);
+        }
+        for (String id : List.of("vatExemptionReason", "paymentTerms", "note")) {
+            Element e = Element.field(id);
+            e.size = 9f;
+            e.label = new Label(false);
+            l.parts.add(e);
+        }
+        // The unit and the VAT rate belong on an invoice, only the position is left out.
+        l.columns.remove(Column.POS);
+        l.columns.remove(Column.NAME);
+        l.columns.add(l.columns.indexOf(Column.UNIT) + 1, Column.NAME);
+        l.tableStyle.headerLine = 0;
+        l.tableStyle.endLine = 1.4f;
+        l.tableStyle.totalsLine = 0;
+        l.tableStyle.rowBackground = TableStyle.DEFAULT_BACKGROUND;
+        l.tableStyle.overhang = 3;
+        return l;
+    }
+
+    /**
+     * A field on the first page without its label.
+     */
+    private static Element value(String id, double x, double y, double width, double height, float size) {
+        Element e = Element.field(id, false, new Rect(x, y, width, height));
+        // 10 is the size of the layout font.
+        e.size = size == 10 ? null : (Float) size;
+        e.label = new Label(false);
+        return e;
+    }
+
+    /**
+     * A text on the first page.
+     */
+    private static Element text(String german, String english, Rect rect, float size) {
+        Element e = new Element();
+        e.type = Element.Type.TEXT;
+        e.text.put("de", german);
+        e.text.put("en", english);
+        e.rect = rect;
+        e.size = size == 10 ? null : (Float) size;
+        return e;
+    }
+
+    private static Element labelled(Element e) {
+        e.label = new Label(true);
+        return e;
+    }
+
+    private static Element bold(Element e) {
+        e.bold = true;
+        return e;
+    }
+
     /**
      * The body region of the first or the following pages as stored, null if the layout has none.
      */
@@ -208,12 +380,20 @@ public class Layout {
     }
 
     /**
+     * True if a field is in the layout, with a rectangle or in the body.
+     */
+    public boolean has(LayoutField field) {
+        return fields.stream().anyMatch(e -> e.field() == field) || parts.stream().anyMatch(e -> e.field() == field);
+    }
+
+    /**
      * Stores a picture for image elements.
      *
      * @throws LayoutException If the picture is larger than {@link #MAX_IMAGE_BYTES} or not PNG or JPEG.
      */
     public void putImage(String name, LayoutImage image) throws LayoutException {
-        if (!LayoutImage.PNG.equals(image.format()) && !LayoutImage.JPEG.equals(image.format()))
+        if (!LayoutImage.PNG.equals(image.format()) && !LayoutImage.JPEG.equals(image.format())
+                && !image.isVector())
             throw new LayoutException(I18n.t("layout.imageFormat", name));
         if (image.data().length > MAX_IMAGE_BYTES)
             throw new LayoutException(I18n.t("layout.imageTooLarge", name, MAX_IMAGE_BYTES / (1024 * 1024)));
@@ -271,6 +451,17 @@ public class Layout {
                 throw invalid("pageSize");
             l.pageWidth = size.get(0).asDouble();
             l.pageHeight = size.get(1).asDouble();
+        }
+        if (root.hasNonNull("paper"))
+            l.paper = paper(root, "paper");
+        l.paperPosition = position(root, "paperPosition");
+        if (root.hasNonNull("nextPaper")) {
+            if (!TEMPLATE_PAPER.equals(root.get("nextPaper").asText()))
+                l.nextPaper = paper(root, "nextPaper");
+            l.nextPaperPosition = position(root, "nextPaperPosition");
+        } else {
+            l.nextPaper = l.paper;
+            l.nextPaperPosition = l.paperPosition;
         }
         if (root.hasNonNull("continuation")) {
             String c = root.get("continuation").asText();
@@ -331,6 +522,32 @@ public class Layout {
                 }
             }
         }
+        JsonNode guides = root.get("guides");
+        if (guides != null) {
+            if (!guides.isArray())
+                throw invalid("guides");
+            for (JsonNode n : guides) {
+                boolean vertical = n.has("x");
+                JsonNode position = n.get(vertical ? "x" : "y");
+                if (position == null || !position.isNumber())
+                    throw invalid("guides: " + n);
+                l.guides.add(new Guide(next(n.get("page"), "guides"), vertical, position.asDouble()));
+            }
+        }
+        JsonNode marks = root.get("foldMarks");
+        if (marks != null) {
+            for (Form f : Form.values())
+                if (f.name().equals(marks.path("form").asText()))
+                    l.foldMarks = f;
+            if (l.foldMarks == null)
+                throw invalid("foldMarks: form " + marks.get("form"));
+            JsonNode length = marks.get("length");
+            if (length != null) {
+                if (!length.isNumber() || length.asDouble() < MIN_FOLD_MARK || length.asDouble() > MAX_FOLD_MARK)
+                    throw invalid("foldMarks: length " + length);
+                l.foldMarkLength = length.asDouble();
+            }
+        }
         JsonNode table = root.get("table");
         if (table != null) {
             if (table.has("columns")) {
@@ -346,8 +563,51 @@ public class Layout {
                 }
             }
             l.tableHeader = table.path("header").asBoolean(true);
+            TableStyle style = l.tableStyle;
+            JsonNode lines = table.path("lines");
+            style.headerLine = (float) tableNumber(lines, "header", style.headerLine, TableStyle.MAX_LINE);
+            style.rowLine = (float) tableNumber(lines, "rows", style.rowLine, TableStyle.MAX_LINE);
+            style.endLine = (float) tableNumber(lines, "end", style.endLine, TableStyle.MAX_LINE);
+            style.totalsLine = (float) tableNumber(lines, "totals", style.totalsLine, TableStyle.MAX_LINE);
+            JsonNode backgrounds = table.path("backgrounds");
+            style.headerBackground = color(backgrounds, "header");
+            style.rowBackground = color(backgrounds, "rows");
+            style.alternate = backgrounds.path("alternate").asBoolean(false);
+            style.overhang = tableNumber(table, "overhang", style.overhang, TableStyle.MAX_OVERHANG);
+            style.columnScale = tableNumber(table, "columnScale", style.columnScale, TableStyle.MAX_COLUMN_SCALE);
+            if (style.columnScale < TableStyle.MIN_COLUMN_SCALE)
+                throw invalid("table: columnScale " + table.get("columnScale"));
         }
         return l;
+    }
+
+    /**
+     * A number of the table style from 0 to the maximum, the default if it is missing.
+     */
+    private static double tableNumber(JsonNode parent, String key, double defaultValue, double max)
+            throws LayoutException {
+        JsonNode n = parent.get(key);
+        if (n == null)
+            return defaultValue;
+        if (!n.isNumber() || n.asDouble() < 0 || n.asDouble() > max)
+            throw invalid("table: " + key + " " + n);
+        return n.asDouble();
+    }
+
+    /**
+     * A colour like "#f5f5f5", null if it is missing.
+     */
+    private static Color color(JsonNode parent, String key) throws LayoutException {
+        if (!parent.hasNonNull(key))
+            return null;
+        String value = parent.get(key).asText();
+        if (!value.matches("#[0-9a-fA-F]{6}"))
+            throw invalid("table: " + key + " " + parent.get(key));
+        return new Color(Integer.parseInt(value.substring(1), 16));
+    }
+
+    private static String hex(Color color) {
+        return String.format("#%06x", color.getRGB() & 0xffffff);
     }
 
     private static LayoutException invalid(String detail) {
@@ -360,6 +620,31 @@ public class Layout {
         if ("next".equals(page.asText()))
             return true;
         throw invalid(where + ": page " + page);
+    }
+
+    private static PageSize paper(JsonNode root, String name) throws LayoutException {
+        PageSize size = PageSize.ofKey(root.get(name).asText());
+        if (size == null)
+            throw invalid(name + " " + root.get(name));
+        return size;
+    }
+
+    private static Position position(JsonNode root, String name) throws LayoutException {
+        JsonNode n = root.get(name);
+        if (n == null)
+            return null;
+        if (!n.isArray() || n.size() != 2)
+            throw invalid(name + " " + n);
+        for (JsonNode value : n)
+            if (!value.isNumber() || Math.abs(value.asDouble()) > Position.MAX)
+                throw invalid(name + " " + n);
+        return new Position(n.get(0).asDouble(), n.get(1).asDouble());
+    }
+
+    private static void position(ObjectNode root, String name, Position position) {
+        ArrayNode array = root.putArray(name);
+        number(array, position.x());
+        number(array, position.y());
     }
 
     private static Rect rect(JsonNode r, String where) throws LayoutException {
@@ -389,6 +674,13 @@ public class Layout {
                 e.id = n.path("id").asText(null);
                 if (e.id == null)
                     throw invalid(where + ": field without id");
+                if (e.isCode() && n.has("width")) {
+                    JsonNode width = n.get("width");
+                    if (!width.isNumber() || width.asDouble() < Element.MIN_CODE_WIDTH
+                            || width.asDouble() > Element.MAX_CODE_WIDTH)
+                        throw invalid(where + ": " + e.name() + ": width " + width);
+                    e.width = width.asDouble();
+                }
             }
             case "text" -> {
                 e.type = Element.Type.TEXT;
@@ -399,6 +691,7 @@ public class Layout {
                     t.properties().forEach(x -> e.text.put(x.getKey(), x.getValue().asText()));
                 else
                     throw invalid(where + ": text without text");
+                e.template = n.path("template").asBoolean(false);
             }
             case "image" -> {
                 e.type = Element.Type.IMAGE;
@@ -407,6 +700,7 @@ public class Layout {
                     throw invalid(where + ": image without image");
                 if (n.has("width"))
                     e.width = n.get("width").asDouble();
+                imageOptions(e, n, where + ": " + e.name());
             }
             default -> throw invalid(where + ": type \"" + type + "\"");
         }
@@ -424,10 +718,52 @@ public class Layout {
         }
         e.bold = n.path("bold").asBoolean(false);
         e.singleLine = n.path("singleLine").asBoolean(false);
+        JsonNode space = n.get("spaceBefore");
+        if (space != null) {
+            if (!space.isNumber() || space.asDouble() < 0 || space.asDouble() > Element.MAX_SPACE)
+                throw invalid(where + ": " + e.name() + ": spaceBefore " + space);
+            e.spaceBefore = space.asDouble();
+        }
         JsonNode label = n.get("label");
         if (label != null && !label.isNull())
             e.label = label(label, where + ": " + e.name());
         return e;
+    }
+
+    /**
+     * Reads how an image is cropped, turned and how opaque it is.
+     */
+    private static void imageOptions(Element e, JsonNode n, String where) throws LayoutException {
+        JsonNode crop = n.get("crop");
+        if (crop != null) {
+            if (!crop.isArray() || crop.size() != 4)
+                throw invalid(where + ": crop " + crop);
+            for (JsonNode side : crop)
+                if (!side.isNumber())
+                    throw invalid(where + ": crop " + crop);
+            e.crop = new Crop(crop.get(0).asDouble(), crop.get(1).asDouble(), crop.get(2).asDouble(),
+                    crop.get(3).asDouble());
+            if (!e.crop.isValid())
+                throw invalid(where + ": crop " + crop);
+        }
+        JsonNode rotation = n.get("rotation");
+        if (rotation != null) {
+            if (!rotation.isNumber() || Math.abs(rotation.asDouble()) > 360)
+                throw invalid(where + ": rotation " + rotation);
+            e.rotation = Element.normalizedRotation(rotation.asDouble());
+        }
+        JsonNode opacity = n.get("opacity");
+        if (opacity != null) {
+            if (!opacity.isInt() || opacity.asInt() < Element.MIN_OPACITY || opacity.asInt() > 100)
+                throw invalid(where + ": opacity " + opacity);
+            e.opacity = opacity.asInt();
+        }
+        JsonNode dpi = n.get("dpi");
+        if (dpi != null) {
+            if (!dpi.isInt() || dpi.asInt() < Element.MIN_DPI || dpi.asInt() > Element.MAX_DPI)
+                throw invalid(where + ": dpi " + dpi);
+            e.dpi = dpi.asInt();
+        }
     }
 
     private static Label label(JsonNode n, String where) throws LayoutException {
@@ -441,6 +777,7 @@ public class Layout {
         if (!n.isObject())
             throw invalid(where + ": label");
         l.text = n.path("text").asText(null);
+        l.template = n.path("template").asBoolean(false);
         if (n.has("rect"))
             l.rect = rect(n.get("rect"), where + ": label");
         if (n.hasNonNull("position")) {
@@ -470,6 +807,16 @@ public class Layout {
             ArrayNode size = root.putArray("pageSize");
             number(size, pageWidth);
             number(size, pageHeight);
+        }
+        if (paper != null)
+            root.put("paper", paper.key());
+        if (paper != null && paperPosition != null)
+            position(root, "paperPosition", paperPosition);
+        if (!Objects.equals(paper, nextPaper)
+                || nextPaper != null && !Objects.equals(paperPosition, nextPaperPosition)) {
+            root.put("nextPaper", nextPaper == null ? TEMPLATE_PAPER : nextPaper.key());
+            if (nextPaper != null && nextPaperPosition != null)
+                position(root, "nextPaperPosition", nextPaperPosition);
         }
         if (continuation != null)
             root.put("continuation", continuation.json);
@@ -511,6 +858,43 @@ public class Layout {
         for (Column c : columns)
             columnsNode.add(c.json);
         table.put("header", tableHeader);
+        // Only what differs from the defaults.
+        TableStyle defaults = new TableStyle();
+        if (tableStyle.headerLine != defaults.headerLine || tableStyle.rowLine != defaults.rowLine
+                || tableStyle.endLine != defaults.endLine || tableStyle.totalsLine != defaults.totalsLine) {
+            ObjectNode lines = table.putObject("lines");
+            number(lines, "header", tableStyle.headerLine);
+            number(lines, "rows", tableStyle.rowLine);
+            number(lines, "end", tableStyle.endLine);
+            number(lines, "totals", tableStyle.totalsLine);
+        }
+        if (tableStyle.headerBackground != null || tableStyle.rowBackground != null) {
+            ObjectNode backgrounds = table.putObject("backgrounds");
+            if (tableStyle.headerBackground != null)
+                backgrounds.put("header", hex(tableStyle.headerBackground));
+            if (tableStyle.rowBackground != null) {
+                backgrounds.put("rows", hex(tableStyle.rowBackground));
+                if (tableStyle.alternate)
+                    backgrounds.put("alternate", true);
+            }
+        }
+        if (tableStyle.overhang != defaults.overhang)
+            number(table, "overhang", tableStyle.overhang);
+        if (tableStyle.columnScale != defaults.columnScale)
+            number(table, "columnScale", tableStyle.columnScale);
+        if (foldMarks != null) {
+            ObjectNode marks = root.putObject("foldMarks");
+            marks.put("form", foldMarks.name());
+            number(marks, "length", foldMarkLength);
+        }
+        if (!guides.isEmpty()) {
+            ArrayNode guidesNode = root.putArray("guides");
+            for (Guide g : guides) {
+                ObjectNode o = guidesNode.addObject();
+                page(o, g.next());
+                number(o, g.vertical() ? "x" : "y", g.position());
+            }
+        }
         if (!images.isEmpty()) {
             ObjectNode imagesNode = root.putObject("images");
             images.forEach((name, image) -> {
@@ -529,7 +913,11 @@ public class Layout {
     private static ObjectNode element(Element e) {
         ObjectNode o = MAPPER.createObjectNode();
         switch (e.type) {
-            case FIELD -> o.put("id", e.id);
+            case FIELD -> {
+                o.put("id", e.id);
+                if (e.width != null)
+                    number(o, "width", e.width);
+            }
             case TEXT -> {
                 o.put("type", "text");
                 if (e.text.size() == 1 && e.text.containsKey(""))
@@ -538,12 +926,27 @@ public class Layout {
                     ObjectNode t = o.putObject("text");
                     e.text.forEach(t::put);
                 }
+                if (e.template)
+                    o.put("template", true);
             }
             case IMAGE -> {
                 o.put("type", "image");
                 o.put("image", e.image);
                 if (e.width != null)
                     number(o, "width", e.width);
+                if (e.crop != null) {
+                    ArrayNode crop = o.putArray("crop");
+                    number(crop, e.crop.left());
+                    number(crop, e.crop.top());
+                    number(crop, e.crop.right());
+                    number(crop, e.crop.bottom());
+                }
+                if (e.rotation != 0)
+                    number(o, "rotation", e.rotation);
+                if (e.opacity != 100)
+                    o.put("opacity", e.opacity);
+                if (e.dpi != null)
+                    o.put("dpi", e.dpi);
             }
         }
         if (e.rect != null) {
@@ -558,6 +961,8 @@ public class Layout {
             o.put("bold", true);
         if (e.singleLine)
             o.put("singleLine", true);
+        if (e.spaceBefore != null)
+            number(o, "spaceBefore", e.spaceBefore);
         Label l = e.label;
         if (l != null) {
             if (!l.shown)
@@ -570,6 +975,8 @@ public class Layout {
                 ObjectNode lo = o.putObject("label");
                 if (l.text != null)
                     lo.put("text", l.text);
+                if (l.template)
+                    lo.put("template", true);
                 if (l.rect != null)
                     rect(lo, "rect", l.rect);
                 if (l.position != null)

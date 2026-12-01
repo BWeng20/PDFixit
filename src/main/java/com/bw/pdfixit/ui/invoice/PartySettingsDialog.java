@@ -15,7 +15,9 @@ import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
+import java.awt.Rectangle;
 import java.awt.Window;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -140,7 +142,12 @@ public class PartySettingsDialog extends JDialog {
         JPanel editorPanel = new JPanel(new BorderLayout());
         editorPanel.setBorder(BorderFactory.createLineBorder(UIManager.getColor("Separator.foreground")));
         editorPanel.add(editor, BorderLayout.NORTH);
-        center.add(editorPanel, BorderLayout.CENTER);
+        // The form grows with the lines of its texts.
+        JScrollPane editorScroll = new JScrollPane(editorPanel, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        editorScroll.setBorder(null);
+        editorScroll.getVerticalScrollBar().setUnitIncrement(16);
+        center.add(editorScroll, BorderLayout.CENTER);
 
         HtmlLabel location = new HtmlLabel(I18n.t("party.storedIn", file.toAbsolutePath()));
         location.setForeground(UIManager.getColor("Label.disabledForeground"));
@@ -176,6 +183,10 @@ public class PartySettingsDialog extends JDialog {
             list.setSelectedIndex(0);
         selectionChanged();
         pack();
+        // Room for the scroll bar, so it doesn't cover the form. The buttons must be on the screen.
+        Rectangle usable = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        setSize(Math.min(getWidth() + editorScroll.getVerticalScrollBar().getPreferredSize().width, usable.width),
+                Math.min(getHeight(), usable.height));
         setMinimumSize(getSize());
     }
 

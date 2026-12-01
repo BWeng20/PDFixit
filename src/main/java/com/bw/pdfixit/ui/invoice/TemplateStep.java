@@ -3,11 +3,16 @@ package com.bw.pdfixit.ui.invoice;
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.Log;
 import com.bw.pdfixit.Preferences;
+import com.bw.pdfixit.template.BlankTemplate;
+import com.bw.pdfixit.template.Layout;
 import com.bw.pdfixit.template.LayoutFiles;
+import com.bw.pdfixit.template.PageFit;
+import com.bw.pdfixit.template.PageSize;
+import com.bw.pdfixit.template.PaperSetup;
 import com.bw.pdfixit.template.Problem;
 import com.bw.pdfixit.template.TemplateCheck;
 import com.bw.pdfixit.ui.UI;
-import com.bw.pdfixit.ui.template.LayoutEditorDialog;
+import com.bw.pdfixit.ui.template.PaperPanel;
 import com.bw.pdfixit.ui.wizard.WizardStep;
 
 import javax.swing.BorderFactory;
@@ -20,6 +25,7 @@ import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingWorker;
@@ -29,6 +35,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -37,14 +44,25 @@ import java.util.List;
 /**
  * Step 6: the template (a letterhead PDF) for a new visible invoice, chosen from the last ones or with the file
  * browser, a preview of its pages with the regions of the layout, what the check of the template found, and the button
- * to edit the layout. It is left out if the invoice is attached to an existing PDF.<br>
+ * to edit the layout. With the generated empty page the paper of its layout is chosen instead. The step is left out if the invoice is attached to an existing PDF.<br>
  * The template is loaded in the background (check and preview); {@link #problems()} only reads the result.
  */
 final class TemplateStep implements WizardStep {
 
     private final InvoiceWizardSession session;
     private final JPanel component = new JPanel(new BorderLayout(0, 8));
+    private final JLabel label = new JLabel();
     private final JComboBox<String> recent = new JComboBox<>();
+    /**
+     * The size of the generated empty page, instead of {@link #recent}.
+     */
+    private final PaperPanel pageSize = new PaperPanel(null);
+    /**
+     * The layout of the empty page as it was before its paper was changed here, null if it wasn't. Each change starts
+     * with it: trying several sizes doesn't change the positions again and again.
+     */
+    private byte[] original;
+    private final JButton browse = new JButton(I18n.t("wizard.goal.browse"));
     private final JButton edit = new JButton(I18n.t("wizard.template.edit"));
     private final PagesView pages = new PagesView();
     private final JPanel findings = new JPanel();
@@ -79,14 +97,20 @@ final class TemplateStep implements WizardStep {
             if (!filling && recent.getSelectedItem() != null)
                 choose(Path.of((String) recent.getSelectedItem()));
         });
-        JButton browse = new JButton(I18n.t("wizard.goal.browse"));
+        pageSize.setOnChange(() -> {
+            if (!filling)
+                changePaper();
+        });
         browse.addActionListener(e -> browse());
         edit.setEnabled(false);
         edit.addActionListener(e -> editLayout());
 
         JPanel top = new JPanel(new BorderLayout(8, 0));
-        top.add(new JLabel(I18n.t("wizard.template.label")), BorderLayout.WEST);
-        top.add(recent, BorderLayout.CENTER);
+        top.add(label, BorderLayout.WEST);
+        JPanel choice = new JPanel(new BorderLayout());
+        choice.add(recent, BorderLayout.CENTER);
+        choice.add(pageSize, BorderLayout.WEST);
+        top.add(choice, BorderLayout.CENTER);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
         buttons.add(browse);
         buttons.add(edit);
@@ -139,6 +163,17 @@ final class TemplateStep implements WizardStep {
 
     @Override
     public void onEnter() {
+        boolean blank = session.mode == InvoiceWizardSession.Mode.BLANK;
+        label.setText(I18n.t(blank ? "wizard.template.blank" : "wizard.template.label"));
+        recent.setVisible(!blank);
+        browse.setVisible(!blank);
+        pageSize.setVisible(blank);
+        if (blank) {
+            useBlankPage();
+            return;
+        }
+        if (session.template != null && BlankTemplate.isBlank(session.template))
+            clear();
         fillRecent();
         if (session.template == null) {
             // The template used last, if it is still there.
@@ -148,6 +183,73 @@ final class TemplateStep implements WizardStep {
             // The file or its layout may have changed since.
             load();
         }
+    }
+
+    private void useBlankPage() {
+        session.template = BlankTemplate.file();
+        session.found = null;
+        original = null;
+        load();
+    }
+
+    /**
+     * Changes the paper in the layout of the empty page and takes its elements along, as the layout editor does.
+     */
+    private void changePaper() {
+        try {
+            BlankTemplate.create();
+            Layout current = LayoutFiles.find(session.template).layout();
+            PageSize paper = pageSize.getPaper();
+            if (paper.equals(BlankTemplate.paper(current)))
+                return;
+            byte[] template = Files.readAllBytes(session.template);
+            // Following pages with their own paper may have to keep the one they have now.
+            boolean separate = new PaperSetup(current, template, true).isSeparate();
+            byte[] start = original != null && !separate ? original : current.toJson(null);
+            Layout layout = Layout.fromJson(start, null);
+            PaperSetup setup = new PaperSetup(layout, template, true);
+            Boolean nextToo = false;
+            if (setup.isSeparate() && !setup.isNext(paper, null))
+                nextToo = PaperPanel.askNext(component, setup.paper(true));
+            if (nextToo == null) {
+                showPaper(current);
+                return;
+            }
+            if (nextToo || !paper.equals(setup.paper(false)))
+                setup.setPaper(paper, null, nextToo);
+            LayoutFiles.save(layout, session.template);
+            original = start;
+        } catch (IOException e) {
+            Log.exception(e);
+            JOptionPane.showMessageDialog(component, I18n.t("layoutEditor.saveFailed", e.getMessage()),
+                    I18n.t("wizard.invoice.title"), JOptionPane.ERROR_MESSAGE);
+        }
+        session.found = null;
+        load();
+    }
+
+    private void showPaper(Layout layout) {
+        filling = true;
+        pageSize.setPaper(BlankTemplate.paper(layout));
+        filling = false;
+    }
+
+    /**
+     * Back to no template: the user went back and chose a letterhead instead of the empty page.
+     */
+    private void clear() {
+        session.template = null;
+        session.found = null;
+        // Drops the result of a load that is still running.
+        ++loadCount;
+        loading = false;
+        loadError = null;
+        problems = List.of();
+        edit.setEnabled(false);
+        pages.setMessage(I18n.t("wizard.template.none"));
+        findings.removeAll();
+        findings.revalidate();
+        findings.repaint();
     }
 
     /**
@@ -203,8 +305,11 @@ final class TemplateStep implements WizardStep {
     private void editLayout() {
         if (session.template == null)
             return;
-        LayoutEditorDialog.edit(session.dialog(), session.template);
-        load();
+        session.editLayout();
+        if (session.mode == InvoiceWizardSession.Mode.BLANK)
+            useBlankPage();
+        else
+            load();
     }
 
     /**
@@ -220,11 +325,13 @@ final class TemplateStep implements WizardStep {
         new SwingWorker<Loaded, Void>() {
             @Override
             protected Loaded doInBackground() throws Exception {
+                if (BlankTemplate.isBlank(file))
+                    BlankTemplate.create();
                 LayoutFiles.Found found = LayoutFiles.find(file);
                 List<Problem> checked = TemplateCheck.check(file, found);
                 PagesView.Rendered rendered = null;
                 try {
-                    rendered = PagesView.render(Files.readAllBytes(file));
+                    rendered = PagesView.render(PageFit.apply(Files.readAllBytes(file), found.layout(), false));
                 } catch (Exception e) {
                     // Encrypted or damaged: the check says why.
                     Log.info("Template preview: %s", e.getMessage());
@@ -240,6 +347,8 @@ final class TemplateStep implements WizardStep {
                 try {
                     Loaded loaded = get();
                     session.found = loaded.found();
+                    if (BlankTemplate.isBlank(file))
+                        showPaper(loaded.found().layout());
                     problems = loaded.problems();
                     if (loaded.rendered() != null)
                         pages.setPages(loaded.rendered(), loaded.found().layout());

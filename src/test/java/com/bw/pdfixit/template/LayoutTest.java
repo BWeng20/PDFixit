@@ -1,13 +1,22 @@
 package com.bw.pdfixit.template;
 
+import com.bw.pdfixit.PdfStandardProfile;
+import com.bw.pdfixit.invoice.InvoiceData;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.awt.Color;
+import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 
 class LayoutTest {
 
@@ -55,6 +64,88 @@ class LayoutTest {
     }
 
     @Test
+    void test_modern() throws Exception {
+        Layout l = Layout.modern();
+        // The unit and the VAT rate belong on an invoice.
+        Assertions.assertEquals(List.of(Layout.Column.QUANTITY, Layout.Column.UNIT, Layout.Column.NAME,
+                Layout.Column.PRICE, Layout.Column.VAT_PERCENT, Layout.Column.TOTAL), l.columns);
+        Assertions.assertTrue(l.parts.stream().allMatch(e -> e.type == Element.Type.FIELD), "no closing text");
+        // The numbers an invoice needs (there is no letterhead).
+        for (String id : List.of("seller.name", "seller.address", "buyer.address", "number", "issueDate",
+                "seller.vatId", "seller.taxId"))
+            fixed(l, id, false);
+        Assertions.assertTrue(l.parts.stream().anyMatch(e -> "deliveryDate".equals(e.id)));
+        Assertions.assertArrayEquals(l.toJson(null), Layout.fromJson(l.toJson(null), null).toJson(null));
+
+        byte[] page;
+        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream os = new ByteArrayOutputStream()) {
+            doc.addPage(new PDPage(PDRectangle.A4));
+            doc.save(os);
+            page = os.toByteArray();
+        }
+        Assertions.assertEquals(List.of(), TemplateCheck.check(page, l));
+        l.continuation = Layout.Continuation.BLANK;
+        InvoiceData data = InvoiceRendererTest.sample();
+        data.periodStart = LocalDate.of(2024, 9, 1);
+        data.periodEnd = LocalDate.of(2024, 9, 30);
+        data.seller.taxId = "123/456/78901";
+        for (int i = 0; i < 40; ++i)
+            data.lines.add(new InvoiceData.Line("Position " + i, BigDecimal.ONE, "C62", BigDecimal.TEN,
+                    new BigDecimal("19")));
+        for (Locale language : List.of(Locale.GERMAN, Locale.ENGLISH)) {
+            InvoiceRenderer.Generated g = InvoiceRenderer.generate(page, l, data, language,
+                    PdfStandardProfile.PDFA_3U, List.of());
+            Assertions.assertEquals(List.of(), g.render().problems());
+            Assertions.assertEquals(2, g.render().pageCount());
+            Assertions.assertTrue(g.isValid(), () -> String.valueOf(g.validation()));
+            // The service period is on one line.
+            if (language == Locale.GERMAN) {
+                String text = TemplateEngineTest.pageText(g.pdf(), 2);
+                Assertions.assertTrue(text.contains("01.09.2024 \u2013 30.09.2024"), text);
+                Assertions.assertEquals(1, TemplateEngineTest.count(text, "Leistungszeitraum"), text);
+            }
+        }
+    }
+
+    @Test
+    void test_tableStyle() throws Exception {
+        // The defaults are not written, so a layout without a style is not changed.
+        Layout l = Layout.din5008(Layout.Form.B);
+        String json = new String(l.toJson(null), StandardCharsets.UTF_8);
+        for (String key : List.of("lines\" :", "backgrounds", "overhang"))
+            Assertions.assertFalse(json.contains("\"" + key), key);
+
+        l.tableStyle.headerLine = 0;
+        l.tableStyle.rowLine = 0.25f;
+        l.tableStyle.endLine = 1.4f;
+        l.tableStyle.totalsLine = 2;
+        l.tableStyle.headerBackground = new Color(0x0a0b0c);
+        l.tableStyle.rowBackground = new Color(0xf5f5f5);
+        l.tableStyle.alternate = true;
+        l.tableStyle.overhang = 3.5;
+        TableStyle s = Layout.fromJson(l.toJson(null), null).tableStyle;
+        Assertions.assertEquals(0, s.headerLine);
+        Assertions.assertEquals(0.25f, s.rowLine);
+        Assertions.assertEquals(1.4f, s.endLine);
+        Assertions.assertEquals(2, s.totalsLine);
+        Assertions.assertEquals(new Color(0x0a0b0c), s.headerBackground);
+        Assertions.assertEquals(new Color(0xf5f5f5), s.rowBackground);
+        Assertions.assertTrue(s.alternate);
+        Assertions.assertEquals(3.5, s.overhang);
+
+        l.tableStyle.columnScale = 0.8;
+        Assertions.assertEquals(0.8, Layout.fromJson(l.toJson(null), null).tableStyle.columnScale);
+        Assertions.assertEquals(1, s.columnScale);
+
+        for (String table : List.of("\"columnScale\": 0.4", "\"columnScale\": 2.1", "\"lines\": {\"end\": -1}", "\"lines\": {\"rows\": 5}",
+                "\"lines\": {\"header\": \"thick\"}", "\"backgrounds\": {\"rows\": \"grey\"}",
+                "\"backgrounds\": {\"header\": \"#fff\"}", "\"overhang\": 21")) {
+            byte[] bytes = ("{\"format\": \"pdfixit-layout\", \"table\": {" + table + "}}").getBytes(StandardCharsets.UTF_8);
+            Assertions.assertThrows(Layout.LayoutException.class, () -> Layout.fromJson(bytes, null), table);
+        }
+    }
+
+    @Test
     void test_mmToPoints() {
         Assertions.assertEquals(72, Rect.toPoints(25.4), 1e-9);
         Assertions.assertEquals(25.4, Rect.toMm(72), 1e-9);
@@ -71,6 +162,21 @@ class LayoutTest {
         PDRectangle shifted = new Rect(0, 0, 25.4, 25.4).toPdf(box);
         Assertions.assertEquals(10, shifted.getLowerLeftX(), 1e-3);
         Assertions.assertEquals(220 - 72, shifted.getLowerLeftY(), 1e-3);
+    }
+
+    @Test
+    void test_guides() throws Exception {
+        Layout l = Layout.din5008(Layout.Form.B);
+        Assertions.assertFalse(new String(l.toJson(null), StandardCharsets.UTF_8).contains("guides"));
+        l.guides.add(new Guide(false, true, 25));
+        l.guides.add(new Guide(false, false, 98.5));
+        l.guides.add(new Guide(true, false, 20));
+        Assertions.assertEquals(l.guides, Layout.fromJson(l.toJson(null), null).guides);
+
+        for (String guides : List.of("{}", "[{\"page\": 1}]", "[{\"x\": \"left\"}]", "[{\"page\": 3, \"x\": 1}]")) {
+            byte[] json = ("{\"format\": \"pdfixit-layout\", \"guides\": " + guides + "}").getBytes(StandardCharsets.UTF_8);
+            Assertions.assertThrows(Layout.LayoutException.class, () -> Layout.fromJson(json, null), guides);
+        }
     }
 
     /**
@@ -126,6 +232,106 @@ class LayoutTest {
     }
 
     @Test
+    void test_spaceBefore() throws Exception {
+        // The default is not written, 0 is.
+        Layout l = Layout.din5008(Layout.Form.B);
+        Assertions.assertFalse(new String(l.toJson(null), StandardCharsets.UTF_8).contains("spaceBefore"));
+        l.parts.get(0).spaceBefore = 0.0;
+        l.parts.get(1).spaceBefore = 12.5;
+        Layout read = Layout.fromJson(l.toJson(null), null);
+        Assertions.assertEquals(0.0, read.parts.get(0).spaceBefore);
+        Assertions.assertEquals(12.5, read.parts.get(1).spaceBefore);
+        Assertions.assertNull(read.parts.get(2).spaceBefore);
+    }
+
+    @Test
+    void test_textTemplates() throws Exception {
+        Layout l = new Layout();
+        Element text = new Element();
+        text.type = Element.Type.TEXT;
+        text.text.put("", "{number}");
+        l.parts.add(text);
+        Element field = Element.field("number");
+        field.label = new Label();
+        field.label.text = "Nr.";
+        l.parts.add(field);
+        // Off by default, so a text of an older layout stays as it is.
+        Assertions.assertFalse(new String(l.toJson(null), StandardCharsets.UTF_8).contains("template"));
+        Assertions.assertFalse(Layout.fromJson(l.toJson(null), null).parts.get(0).template);
+        text.template = true;
+        field.label.template = true;
+        Layout read = Layout.fromJson(l.toJson(null), null);
+        Assertions.assertTrue(read.parts.get(0).template);
+        Assertions.assertTrue(read.parts.get(1).label.template);
+        Assertions.assertEquals("Nr.", read.parts.get(1).label.text);
+    }
+
+    @Test
+    void test_paymentCode() throws Exception {
+        Layout l = new Layout();
+        Assertions.assertFalse(l.has(LayoutField.PAYMENT_CODE));
+        Element code = Element.field("paymentCode");
+        l.parts.add(code);
+        Assertions.assertTrue(l.has(LayoutField.PAYMENT_CODE));
+        Assertions.assertTrue(code.isCode());
+        // Never with a label.
+        code.label = new Label(true);
+        Assertions.assertFalse(code.isLabelShown());
+        code.label = null;
+        Assertions.assertNull(Layout.fromJson(l.toJson(null), null).parts.get(0).width);
+        code.width = 42.5;
+        Assertions.assertEquals(42.5, Layout.fromJson(l.toJson(null), null).parts.get(0).width);
+    }
+
+    @Test
+    void test_foldMarks() throws Exception {
+        // Off by default and not written then.
+        Layout l = Layout.din5008(Layout.Form.A);
+        Assertions.assertNull(l.foldMarks);
+        Assertions.assertFalse(new String(l.toJson(null), StandardCharsets.UTF_8).contains("foldMarks"));
+        Assertions.assertNull(Layout.fromJson(l.toJson(null), null).foldMarks);
+        l.foldMarks = Layout.Form.A;
+        l.foldMarkLength = 6.5;
+        Layout read = Layout.fromJson(l.toJson(null), null);
+        Assertions.assertEquals(Layout.Form.A, read.foldMarks);
+        Assertions.assertEquals(6.5, read.foldMarkLength);
+    }
+
+    @Test
+    void test_imageOptions() throws Exception {
+        Layout l = new Layout();
+        Element image = new Element();
+        image.type = Element.Type.IMAGE;
+        image.image = "logo";
+        l.parts.add(image);
+        // The defaults are not written.
+        String text = new String(l.toJson(null), StandardCharsets.UTF_8);
+        for (String key : List.of("crop", "rotation", "opacity", "dpi"))
+            Assertions.assertFalse(text.contains(key), text);
+        Element read = Layout.fromJson(l.toJson(null), null).parts.get(0);
+        Assertions.assertNull(read.crop);
+        Assertions.assertEquals(0, read.rotation);
+        Assertions.assertEquals(100, read.opacity);
+        Assertions.assertNull(read.dpi);
+
+        image.crop = new Crop(10, 0, 33.33, 5.5);
+        image.rotation = -12.5;
+        image.opacity = 40;
+        image.dpi = 300;
+        read = Layout.fromJson(l.toJson(null), null).parts.get(0);
+        Assertions.assertEquals(image.crop, read.crop);
+        Assertions.assertEquals(-12.5, read.rotation);
+        Assertions.assertEquals(40, read.opacity);
+        Assertions.assertEquals(300, read.dpi);
+
+        // The editor works with -180 to 180 degrees.
+        String json = "{\"format\": \"pdfixit-layout\", \"body\": {\"parts\": "
+                + "[{\"type\": \"image\", \"image\": \"x\", \"rotation\": 270}]}}";
+        Assertions.assertEquals(-90,
+                Layout.fromJson(json.getBytes(StandardCharsets.UTF_8), null).parts.get(0).rotation);
+    }
+
+    @Test
     void test_roundTrip() throws Exception {
         Path base = Path.of("layouts").toAbsolutePath();
         Layout l = full(base.resolve("sub/next.pdf"));
@@ -176,7 +382,7 @@ class LayoutTest {
     }
 
     /**
-     * The sketch of the plan (section 4.1).
+     * A layout file written by hand, with all the short forms.
      */
     @Test
     void test_readsSketch() throws Exception {
@@ -239,6 +445,12 @@ class LayoutTest {
         assertInvalid("[1, 2]");
         String head = "{\"format\": \"pdfixit-layout\", ";
         assertInvalid(head + "\"continuation\": \"page3\"}");
+        assertInvalid(head + "\"paper\": \"b5\"}");
+        for (String position : List.of("10", "[1]", "[1, 2, 3]", "[1, \"2\"]", "[0, 501]", "[-501, 0]"))
+            assertInvalid(head + "\"paper\": \"a4\", \"paperPosition\": " + position + "}");
+        assertInvalid(head + "\"nextPaper\": \"b5\"}");
+        assertInvalid(head + "\"nextPaper\": \"a4\", \"nextPaperPosition\": [1]}");
+        assertInvalid(head + "\"paper\": [210, 297]}");
         assertInvalid(head + "\"fields\": [{\"id\": \"number\", \"rect\": [1, 2, 3]}]}");
         assertInvalid(head + "\"fields\": [{\"id\": \"number\", \"rect\": [1, 2, -3, 4]}]}");
         assertInvalid(head + "\"fields\": [{\"id\": \"number\", \"rect\": [1, 2, \"3\", 4]}]}");
@@ -248,6 +460,18 @@ class LayoutTest {
         assertInvalid(head + "\"fields\": [{\"type\": \"circle\", \"rect\": [1, 2, 3, 4]}]}");
         assertInvalid(head + "\"body\": {\"parts\": [{\"id\": \"note\", \"rect\": [1, 2, 3, 4]}]}}");
         assertInvalid(head + "\"body\": {\"parts\": [{\"type\": \"text\"}]}}");
+        for (String space : List.of("-1", "101", "\"3\"", "null"))
+            assertInvalid(head + "\"body\": {\"parts\": [{\"id\": \"note\", \"spaceBefore\": " + space + "}]}}");
+        for (String option : List.of("\"crop\": [1, 2, 3]", "\"crop\": [1, 2, 3, \"4\"]", "\"crop\": [-1, 0, 0, 0]",
+                "\"crop\": [50, 0, 50, 0]", "\"crop\": [0, 100, 0, 0]", "\"rotation\": \"90\"", "\"rotation\": 361",
+                "\"opacity\": 0", "\"opacity\": 0.5", "\"opacity\": 101", "\"opacity\": \"50\"",
+                "\"dpi\": 49", "\"dpi\": 1201", "\"dpi\": 150.5", "\"dpi\": \"300\"", "\"dpi\": null"))
+            assertInvalid(head + "\"body\": {\"parts\": [{\"type\": \"image\", \"image\": \"x\", " + option + "}]}}");
+        for (String width : List.of("14", "101", "\"30\""))
+            assertInvalid(head + "\"body\": {\"parts\": [{\"id\": \"paymentCode\", \"width\": " + width + "}]}}");
+        for (String marks : List.of("true", "{}", "{\"form\": \"C\"}", "{\"form\": \"A\", \"length\": 0}",
+                "{\"form\": \"A\", \"length\": 21}", "{\"form\": \"A\", \"length\": \"8\"}"))
+            assertInvalid(head + "\"foldMarks\": " + marks + "}");
         assertInvalid(head + "\"table\": {\"columns\": [\"color\"]}}");
         assertInvalid(head + "\"images\": {\"x\": {\"format\": \"gif\", \"data\": \"AQID\"}}}");
         assertInvalid(head + "\"images\": {\"x\": {\"format\": \"png\", \"data\": \"!!!\"}}}");

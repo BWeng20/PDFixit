@@ -13,7 +13,6 @@ import com.bw.pdfixit.template.Layout;
 import com.bw.pdfixit.template.LayoutFiles;
 import com.bw.pdfixit.template.Problem;
 import com.bw.pdfixit.ui.UI;
-import com.bw.pdfixit.ui.template.LayoutEditorDialog;
 import com.bw.pdfixit.ui.wizard.WizardDialog;
 import com.bw.pdfixit.ui.wizard.WizardStep;
 import org.apache.pdfbox.Loader;
@@ -449,7 +448,7 @@ final class ReviewStep implements WizardStep {
      * Opens the layout editor of the template, then generates again with the layout as it is now.
      */
     private void editLayout() {
-        LayoutEditorDialog.edit(dialog, session.template);
+        session.editLayout();
         try {
             session.found = LayoutFiles.find(session.template);
         } catch (Exception e) {
@@ -492,11 +491,15 @@ final class ReviewStep implements WizardStep {
             if (remember.isSelected())
                 ContinuationChoice.applyAndRemember(layout, source, pdf, session.template);
             else
-                ContinuationChoice.apply(layout, source, pdf);
+                ContinuationChoice.apply(layout, source, pdf, session.template);
         } catch (IOException e) {
-            // The choice is used for this invoice anyway.
             Log.exception(e);
-            ContinuationChoice.apply(layout, source, pdf);
+            if (layout.continuation != source) {
+                // The template can't be read.
+                show(failure(e));
+                return;
+            }
+            // The choice is used for this invoice anyway.
             JOptionPane.showMessageDialog(dialog, I18n.t("wizard.choice.notSaved", e.getMessage()),
                     I18n.t("wizard.invoice.title"), JOptionPane.WARNING_MESSAGE);
         }

@@ -22,7 +22,10 @@ import com.bw.pdfixit.ui.wizard.Wizard;
 import com.bw.pdfixit.ui.wizard.Wizards;
 import com.formdev.flatlaf.FlatClientProperties;
 import com.formdev.flatlaf.FlatLaf;
+import com.formdev.flatlaf.fonts.inter.FlatInterFont;
+import com.formdev.flatlaf.fonts.jetbrains_mono.FlatJetBrainsMonoFont;
 import com.formdev.flatlaf.fonts.roboto.FlatRobotoFont;
+import com.formdev.flatlaf.fonts.roboto_mono.FlatRobotoMonoFont;
 import com.formdev.flatlaf.util.SystemInfo;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.multipdf.Splitter;
@@ -213,6 +216,7 @@ public class UI extends JPanel {
     final JMenuItem renderToImageButton = new JMenuItem(I18n.t("ui.toImage.item"));
     final JMenuItem renderAllToImageButton = new JMenuItem(I18n.t("ui.allToImages.item"));
     final RoundSvgButton redactButton = new RoundSvgButton("/svg/page-tool-redact.svg");
+    final RoundSvgButton qrButton = new RoundSvgButton("/svg/page-tool-qr.svg");
     final RoundSvgButton rotateClockwiseButton = new RoundSvgButton("/svg/page-tool-rotate.svg");
     final RoundSvgButton rotateAllClockwiseButton = new RoundSvgButton("/svg/page-tool-rotate-all.svg");
     /**
@@ -1001,6 +1005,15 @@ public class UI extends JPanel {
         redactButton.setEnabled(false);
         redactButton.setToolTipText(I18n.t("ui.redact.tip"));
         redactButton.addActionListener(e -> doRedact());
+
+        qrButton.setOpaque(false);
+        qrButton.setEnabled(false);
+        qrButton.setToolTipText(I18n.t("ui.qr.tip"));
+        qrButton.addActionListener(e -> {
+            PageWidget pw = pages.getSelectedPage();
+            if (pw != null && documentProxy != null && documentProxy.getDocument() != null)
+                QrCodesDialog.show(SwingUtilities.getWindowAncestor(this), documentProxy, pw.getPageNumber());
+        });
 
         rotateClockwiseButton.setOpaque(false);
         rotateClockwiseButton.setToolTipText(I18n.t("ui.rotate.tip"));
@@ -2229,6 +2242,7 @@ public class UI extends JPanel {
         deleteButton.setEnabled(enabled);
         renderToImageButton.setEnabled(enabled);
         redactButton.setEnabled(enabled);
+        qrButton.setEnabled(enabled);
         rotateClockwiseButton.setEnabled(enabled);
         exportImages.setEnabled(enabled);
         updatePageCounter();
@@ -3225,7 +3239,10 @@ public class UI extends JPanel {
 
         SwingUtilities.invokeLater(() -> {
 
+            FlatInterFont.installLazy();
+            FlatJetBrainsMonoFont.installLazy();
             FlatRobotoFont.installLazy();
+            FlatRobotoMonoFont.installLazy();
             if (SystemInfo.isLinux) {
                 JFrame.setDefaultLookAndFeelDecorated(true);
                 JDialog.setDefaultLookAndFeelDecorated(true);

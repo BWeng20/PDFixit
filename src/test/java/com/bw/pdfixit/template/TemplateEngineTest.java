@@ -6,19 +6,26 @@ import com.bw.pdfixit.PdfTagger;
 import com.bw.pdfixit.PdfaValidator;
 import com.bw.pdfixit.ValidationResult;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
 import org.apache.pdfbox.cos.COSObject;
+import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.awt.Color;
 import java.awt.geom.Rectangle2D;
+import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -184,6 +191,83 @@ class TemplateEngineTest {
      * Whatever the number of items: the totals stand with the last row, and everything after them (payment terms,
      * bank details, closing text, signature) stands with the totals.
      */
+    /**
+     * The operators of the first page with their last operand, e.g. "w 0.6" or "f"; all streams one after the other.
+     */
+    private static List<String> operators(byte[] pdf) throws Exception {
+        List<String> result = new ArrayList<>();
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            Object last = null;
+            for (Object token : new PDFStreamParser(doc.getPage(0)).parse()) {
+                if (token instanceof Operator o)
+                    result.add(o.getName().equals("w") ? "w " + ((COSNumber) last).floatValue() : o.getName());
+                last = token;
+            }
+        }
+        return result;
+    }
+
+    private static int countOf(List<String> operators, String operator) {
+        return java.util.Collections.frequency(operators, operator);
+    }
+
+    @Test
+    void test_tableStyle() throws Exception {
+        byte[] page;
+        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream os = new ByteArrayOutputStream()) {
+            doc.addPage(new PDPage(PDRectangle.A4));
+            doc.save(os);
+            page = os.toByteArray();
+        }
+        // The default: thin lines below the header, the rows and above the final amount.
+        Layout l = Layout.din5008(Layout.Form.B);
+        List<String> ops = operators(render(page, l, content(4), PdfStandardProfile.PDFA_3U).pdf());
+        Assertions.assertEquals(2, countOf(ops, "w 0.6"));
+        Assertions.assertEquals(4, countOf(ops, "w 0.3"));
+        Assertions.assertEquals(0, countOf(ops, "f"));
+
+        // A line of width 0 is not drawn, the end line replaces the one of the last row.
+        l.tableStyle.headerLine = 0;
+        l.tableStyle.endLine = 1.5f;
+        l.tableStyle.totalsLine = 2;
+        l.tableStyle.headerBackground = Color.LIGHT_GRAY;
+        l.tableStyle.rowBackground = TableStyle.DEFAULT_BACKGROUND;
+        TemplateEngine.Result r = render(page, l, content(4), PdfStandardProfile.PDFA_3U);
+        assertNoProblems(r);
+        ops = operators(r.pdf());
+        Assertions.assertEquals(0, countOf(ops, "w 0.6") + countOf(ops, "w 0"));
+        Assertions.assertEquals(3, countOf(ops, "w 0.3"));
+        Assertions.assertEquals(1, countOf(ops, "w 1.5"));
+        Assertions.assertEquals(1, countOf(ops, "w 2.0"));
+        Assertions.assertEquals(5, countOf(ops, "f"));
+        Assertions.assertEquals(0, countOf(ops, "rg"), "no DeviceRGB");
+        Assertions.assertTrue(ops.lastIndexOf("f") < ops.indexOf("w 0.3"), "no background covers a line");
+
+        l.tableStyle.headerBackground = null;
+        l.tableStyle.alternate = true;
+        Assertions.assertEquals(2, countOf(operators(render(page, l, content(4), PdfStandardProfile.PDFA_3U).pdf()), "f"));
+    }
+
+    /**
+     * Coloured backgrounds are valid in every level, also with a CMYK output intent (if the machine has a profile).
+     */
+    @Test
+    void test_tableStyleIsValid() throws Exception {
+        Layout l = Layout.modern();
+        l.tableStyle.headerBackground = new Color(0x336699);
+        l.continuation = Layout.Continuation.BLANK;
+        for (PdfStandardProfile level : TemplatePreparer.LEVELS) {
+            InvoiceRenderer.Generated g = InvoiceRenderer.generate(TestTemplates.onePageLetterhead(), l,
+                    InvoiceRendererTest.sample(), DE, level, List.of());
+            Assertions.assertTrue(g.isValid(), () -> level + ": " + g.render().problems() + g.validation());
+        }
+        Path profile = TestTemplates.cmykProfile();
+        Assumptions.assumeTrue(profile != null, "No CMYK profile on this machine.");
+        InvoiceRenderer.Generated g = InvoiceRenderer.generate(TestTemplates.cmykLetterhead(profile), l,
+                InvoiceRendererTest.sample(), DE, PdfStandardProfile.PDFA_3B, List.of());
+        Assertions.assertTrue(g.isValid(), () -> g.render().problems() + " " + g.validation());
+    }
+
     @Test
     void test_totalsNeverAlone() throws Exception {
         Layout l = layout();
@@ -200,6 +284,29 @@ class TemplateEngineTest {
                 Assertions.assertTrue(hasSignature(doc.getPage(totals - 1)), items + " items");
             }
         }
+    }
+
+    /**
+     * A turned picture of the body takes the place of the box around it; its width is the one before it is turned.
+     */
+    @Test
+    void test_turnedPictureInBody() throws Exception {
+        Layout l = layout();
+        Element signature = l.parts.get(l.parts.size() - 1);
+        Element after = new Element();
+        after.type = Element.Type.TEXT;
+        after.text.put("", "Danach");
+        l.parts.add(after);
+        double upright = OverlayTest.find(render(l, content(3)).pdf(), 1, "Danach").getY();
+        // 40 x 16 mm, turned 16 x 40 mm.
+        signature.rotation = 90;
+        TemplateEngine.Result r = render(l, content(3));
+        assertNoProblems(r);
+        Assertions.assertEquals(upright + Rect.toPoints(24), OverlayTest.find(r.pdf(), 1, "Danach").getY(), 0.5);
+        Placement placed = r.placements().stream()
+                .filter(p -> !p.fixed() && p.index() == l.parts.indexOf(signature)).findFirst().orElseThrow();
+        Assertions.assertEquals(Rect.toPoints(16), placed.area().getWidth(), 0.5);
+        Assertions.assertEquals(Rect.toPoints(40), placed.area().getHeight(), 0.5);
     }
 
     static boolean hasSignature(PDPage page) throws Exception {
@@ -221,6 +328,56 @@ class TemplateEngineTest {
         double label = OverlayTest.find(r.pdf(), 1, "Kontoinhaber").getMaxX();
         Assertions.assertTrue(iban > label, iban + " " + label);
         Assertions.assertTrue(holder > 0);
+    }
+
+    private static Element part(Layout l, String id) {
+        return l.parts.stream().filter(e -> id.equals(e.id)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void test_spaceBefore() throws Exception {
+        List<String> texts = List.of("Leistungen gemäß", "Zahlbar innerhalb", "DE71 3933", "COBADEFFXXX",
+                "Mit freundlichen Grüßen");
+        // No space above the first part, 3 mm less above the terms, 10 mm between two single-line fields, and 5 mm
+        // more above the closing text.
+        double[] moved = {0, -3, 7, 7, 12};
+        byte[] before = render(layout(), content(3)).pdf();
+        Layout l = layout();
+        part(l, "note").spaceBefore = 20.0;
+        part(l, "paymentTerms").spaceBefore = 0.0;
+        part(l, "seller.iban").spaceBefore = 10.0;
+        l.parts.get(l.parts.size() - 2).spaceBefore = 8.0;
+        TemplateEngine.Result r = render(l, content(3));
+        assertNoProblems(r);
+        Assertions.assertEquals(1, r.pageCount());
+        for (int i = 0; i < moved.length; ++i) {
+            String text = texts.get(i);
+            Assertions.assertEquals(Rect.toPoints(moved[i]), OverlayTest.find(r.pdf(), 1, text).getY()
+                    - OverlayTest.find(before, 1, text).getY(), 0.1, text);
+        }
+    }
+
+    @Test
+    void test_spaceBeforeAtTopOfPage() throws Exception {
+        // The space doesn't fit on the first page, so the part starts the next one, without the space.
+        InvoiceContent c = content(0);
+        c.totals.clear();
+        double[] y = new double[2];
+        for (int i = 0; i < 2; ++i) {
+            Layout l = Layout.din5008(Layout.Form.B);
+            l.parts.clear();
+            l.parts.add(Element.field("note"));
+            l.parts.add(Element.field("paymentTerms"));
+            Rect body = l.region(false).rect();
+            l.regions.set(0, new Region(false, new Rect(body.x(), body.y(), body.width(), 40)));
+            l.parts.get(1).spaceBefore = i == 0 ? 40.0 : Element.MAX_SPACE;
+            byte[] pdf = render(l, c).pdf();
+            Assertions.assertEquals(1, pageOf(pdf, "Leistungen gemäß"));
+            Assertions.assertEquals(2, pageOf(pdf, "Zahlbar innerhalb"));
+            y[i] = OverlayTest.find(pdf, 2, "Zahlungsbedingungen").getY();
+            Assertions.assertEquals(Rect.toPoints(l.region(true).rect().y()), y[i], 5);
+        }
+        Assertions.assertEquals(y[0], y[1], 0.1);
     }
 
     @Test

@@ -39,6 +39,10 @@ class PresetChooser extends JPanel {
     private final Role role;
     private final Party target;
     private final Consumer<Party> currentValues;
+    /**
+     * Called after the text templates of the target were updated from its preset, may be null.
+     */
+    private Runnable onTemplates;
     private final JComboBox<Party> combo = new JComboBox<>();
     private final JButton update = new JButton();
     private List<Party> presets = List.of();
@@ -71,6 +75,7 @@ class PresetChooser extends JPanel {
         });
         combo.setToolTipText(I18n.t("preset.fill." + role.name().toLowerCase()));
         reload(PartyPresets.find(InvoiceData.loadParties(role), target, role));
+        updateTemplates();
         combo.addActionListener(e -> {
             if (updating)
                 return;
@@ -113,24 +118,48 @@ class PresetChooser extends JPanel {
         PartySettingsDialog.Result r = PartySettingsDialog.showDialog(this, proposal, getSelected(), role);
         if (!r.saved())
             return;
-        for (PresetChooser c : List.copyOf(INSTANCES))
+        for (PresetChooser c : List.copyOf(INSTANCES)) {
             c.reload(c == this && r.selected() != null && r.selected().hasRole(role) ? r.selected() : c.keepSelection());
+            c.updateTemplates();
+        }
+    }
+
+    /**
+     * Takes over the text templates of the selected preset: they are only in the presets, not in an invoice, and may
+     * have been edited there. For which texts they are used is up to the invoice, see
+     * {@link InvoiceData#templateTexts}.
+     */
+    private void updateTemplates() {
+        Party preset = getSelected();
+        if (role != Role.SELLER || preset == null || !Party.sameName(preset.name, target.name))
+            return;
+        Party before = target.copy();
+        target.copyTemplates(preset);
+        if (onTemplates != null && !target.sameData(before))
+            onTemplates.run();
+    }
+
+    void setOnTemplates(Runnable onTemplates) {
+        this.onTemplates = onTemplates;
     }
 
     /**
      * Fills all choosers again, e.g. after the presets were changed outside of a chooser.
      */
     static void reloadAll() {
-        for (PresetChooser c : List.copyOf(INSTANCES))
+        for (PresetChooser c : List.copyOf(INSTANCES)) {
             c.reload(c.keepSelection());
+            c.updateTemplates();
+        }
     }
 
     /**
-     * Selects the preset that fits the party, e.g. after the invoice was replaced by another one. The party is not
-     * changed.
+     * Selects the preset that fits the party, e.g. after the invoice was replaced by another one. Only the text
+     * templates of the party are changed.
      */
     void selectMatching() {
         reload(keepSelection());
+        updateTemplates();
     }
 
     /**
