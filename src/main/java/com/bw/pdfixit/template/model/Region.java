@@ -1,4 +1,4 @@
-package com.bw.pdfixit.template;
+package com.bw.pdfixit.template.model;
 
 /**
  * A body region: where the engine lays out the flowing parts of the invoice.

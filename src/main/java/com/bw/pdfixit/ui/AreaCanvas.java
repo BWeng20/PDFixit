@@ -122,6 +122,10 @@ public class AreaCanvas extends JComponent implements Scrollable {
      */
     private double movedX, movedY;
     /**
+     * Areas that move with the only selected one without being selected, e.g. the others of its group.
+     */
+    private TreeSet<Integer> companions = new TreeSet<>();
+    /**
      * Where the mouse was pressed; null once it was dragged far enough, see {@link #DRAG_START}.
      */
     private Point pressPoint;
@@ -240,7 +244,9 @@ public class AreaCanvas extends JComponent implements Scrollable {
                             areaListener.added(new ViewArea(r));
                     }
                 } else if ((mode == Mode.MOVE || mode == Mode.RESIZE || mode == Mode.ROTATE) && dragChanged && areaListener != null) {
-                    if (selected >= 0)
+                    if (mode == Mode.MOVE && dragOriginals.size() > 1)
+                        areaListener.groupMoved(List.copyOf(dragOriginals.keySet()), movedX, movedY);
+                    else if (selected >= 0)
                         areaListener.changed(selected, areas.get(selected));
                     else
                         areaListener.groupMoved(List.copyOf(selection), movedX, movedY);
@@ -465,6 +471,7 @@ public class AreaCanvas extends JComponent implements Scrollable {
     public void setAreas(List<ViewArea> newAreas) {
         areas.clear();
         areas.addAll(newAreas);
+        companions = new TreeSet<>();
         if (!selection.isEmpty() && selection.last() >= areas.size())
             select(-1);
         repaint();
@@ -509,9 +516,28 @@ public class AreaCanvas extends JComponent implements Scrollable {
             mode = Mode.NONE;
         selection = now;
         selected = now.size() == 1 ? now.first() : -1;
+        companions = new TreeSet<>();
         repaint();
         if (areaListener != null)
             areaListener.selectionChanged();
+    }
+
+    /**
+     * Sets the areas that move with the only selected one when it is dragged; they are shown, but not selected. A new
+     * selection or new areas end them.
+     */
+    public void setCompanions(List<Integer> indices) {
+        TreeSet<Integer> now = new TreeSet<>(indices);
+        now.removeIf(i -> i < 0 || i >= areas.size() || selection.contains(i));
+        companions = now;
+        repaint();
+    }
+
+    /**
+     * True for an area that moves with the selected one, see {@link #setCompanions}.
+     */
+    protected boolean isCompanion(int index) {
+        return companions.contains(index);
     }
 
     /**
@@ -560,6 +586,9 @@ public class AreaCanvas extends JComponent implements Scrollable {
         this.dragOriginals.clear();
         for (int i : selection)
             dragOriginals.put(i, areas.get(i));
+        if (mode == Mode.MOVE && selected >= 0)
+            for (int i : companions)
+                dragOriginals.put(i, areas.get(i));
         this.pressPoint = p;
         this.dragStartPoint = toPoints(p);
         this.dragHandle = handle;

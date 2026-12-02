@@ -9,8 +9,9 @@ import com.bw.pdfixit.invoice.EInvoice;
 import com.bw.pdfixit.invoice.InvoiceData;
 import com.bw.pdfixit.template.ContinuationChoice;
 import com.bw.pdfixit.template.InvoiceRenderer;
-import com.bw.pdfixit.template.Layout;
-import com.bw.pdfixit.template.LayoutFiles;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.TemplateFile;
+import com.bw.pdfixit.ui.template.TemplateFiles;
 import com.bw.pdfixit.template.Problem;
 import com.bw.pdfixit.ui.UI;
 import com.bw.pdfixit.ui.wizard.WizardDialog;
@@ -26,6 +27,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
+import javax.swing.Icon;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
@@ -94,7 +96,10 @@ final class ReviewStep implements WizardStep {
     private final JComboBox<Locale> language = new JComboBox<>(new Locale[]{Locale.GERMAN, Locale.ENGLISH});
     private final PagesView pages = new PagesView();
     private final JPanel rowPanel = new JPanel();
-    private final JLabel summary = new JLabel();
+    /**
+     * The verdict above the findings, wrapped like them.
+     */
+    private final JPanel summary = new JPanel(new BorderLayout());
     private WizardDialog dialog;
     private boolean filling;
 
@@ -151,7 +156,7 @@ final class ReviewStep implements WizardStep {
         options.add(language);
 
         rowPanel.setLayout(new BoxLayout(rowPanel, BoxLayout.Y_AXIS));
-        summary.setBorder(BorderFactory.createEmptyBorder(4, 4, 6, 4));
+        summary.setBorder(BorderFactory.createEmptyBorder(1, 0, 3, 0));
         JPanel result = new JPanel(new BorderLayout());
         result.add(summary, BorderLayout.NORTH);
         result.add(rowPanel, BorderLayout.CENTER);
@@ -171,7 +176,7 @@ final class ReviewStep implements WizardStep {
     /**
      * A panel that is as wide as the scroll pane and scrolls vertically only, so the texts wrap.
      */
-    private static final class ScrollableColumn extends JPanel implements javax.swing.Scrollable {
+    static final class ScrollableColumn extends JPanel implements javax.swing.Scrollable {
         ScrollableColumn(JComponent content) {
             super(new BorderLayout());
             add(content, BorderLayout.NORTH);
@@ -253,8 +258,7 @@ final class ReviewStep implements WizardStep {
         final int count = ++generation;
         generating = true;
         outcome = null;
-        summary.setIcon(null);
-        summary.setText(I18n.t("wizard.review.generating"));
+        showSummary(null, I18n.t("wizard.review.generating"));
         rowPanel.removeAll();
         pages.setMessage(I18n.t("wizard.review.generating"));
 
@@ -279,17 +283,17 @@ final class ReviewStep implements WizardStep {
             generating = false;
             return;
         }
-        final InvoiceWizardSession.Mode mode = session.mode;
+        final InvoiceWizardSession.Pages pages = session.pages;
         final PdfStandardProfile pdfaLevel = (PdfStandardProfile) level.getSelectedItem();
         final Locale printed = (Locale) language.getSelectedItem();
-        final Path template = session.template;
-        final Layout layout = session.found == null ? null : session.found.layout();
+        final byte[] template = session.opened == null ? null : session.opened.letterhead();
+        final Layout layout = session.opened == null ? null : session.opened.layout();
         final Path existing = session.existingPdf;
         new SwingWorker<Outcome, Void>() {
             @Override
             protected Outcome doInBackground() {
                 try {
-                    return mode == InvoiceWizardSession.Mode.ADD
+                    return pages == InvoiceWizardSession.Pages.EXISTING
                             ? attach(existing, snapshot, pdfaLevel)
                             : render(template, layout, snapshot, printed, pdfaLevel);
                 } catch (Exception e) {
@@ -325,10 +329,9 @@ final class ReviewStep implements WizardStep {
     /**
      * A new invoice on the template.
      */
-    private static Outcome render(Path template, Layout layout, InvoiceData data, Locale printed,
+    private static Outcome render(byte[] template, Layout layout, InvoiceData data, Locale printed,
                                   PdfStandardProfile level) throws Exception {
-        byte[] bytes = Files.readAllBytes(template);
-        InvoiceRenderer.Generated g = InvoiceRenderer.generate(bytes, layout, data, printed, level);
+        InvoiceRenderer.Generated g = InvoiceRenderer.generate(template, layout, data, printed, level);
         List<Row> rows = new ArrayList<>();
         List<String> blocking = new ArrayList<>();
         for (Problem p : g.render().problems()) {
@@ -394,13 +397,11 @@ final class ReviewStep implements WizardStep {
      */
     private void show(Outcome result) {
         outcome = result;
-        if (result.pdf() != null && result.valid()) {
-            summary.setIcon(UI.getIcon("svg/status-ok"));
-            summary.setText(I18n.t("wizard.review.valid"));
-        } else {
-            summary.setIcon(UI.getIcon("svg/status-error"));
-            summary.setText(I18n.t(result.pdf() == null ? "wizard.review.noPdf" : "wizard.review.invalid"));
-        }
+        if (result.pdf() != null && result.valid())
+            showSummary(UI.getIcon("svg/status-ok"), I18n.t("wizard.review.valid"));
+        else
+            showSummary(UI.getIcon("svg/status-error"),
+                    I18n.t(result.pdf() == null ? "wizard.review.noPdf" : "wizard.review.invalid"));
         if (result.rendered() != null)
             pages.setPages(result.rendered(), null);
         else
@@ -410,6 +411,13 @@ final class ReviewStep implements WizardStep {
             rowPanel.add(rowComponent(row));
         rowPanel.revalidate();
         rowPanel.repaint();
+    }
+
+    private void showSummary(Icon icon, String text) {
+        summary.removeAll();
+        summary.add(TemplateStep.row(icon, text), BorderLayout.CENTER);
+        summary.revalidate();
+        summary.repaint();
     }
 
     private JComponent rowComponent(Row row) {
@@ -438,7 +446,6 @@ final class ReviewStep implements WizardStep {
             south.add(button);
             panel.add(south, BorderLayout.SOUTH);
         }
-        panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, panel.getPreferredSize().height + 40));
         return panel;
     }
 
@@ -450,7 +457,9 @@ final class ReviewStep implements WizardStep {
     private void editLayout() {
         session.editLayout();
         try {
-            session.found = LayoutFiles.find(session.template);
+            TemplateFile.Template opened = TemplateFiles.open(dialog, session.template);
+            if (opened != null)
+                session.opened = opened;
         } catch (Exception e) {
             Log.exception(e);
             show(failure(e));
@@ -463,7 +472,7 @@ final class ReviewStep implements WizardStep {
      * Asks where the following pages come from, and generates again with the answer.
      */
     private void askChoice() {
-        if (session.found == null)
+        if (session.opened == null)
             return;
         JCheckBox remember = new JCheckBox(I18n.t("wizard.choice.remember"), true);
         Object[] message = {I18n.t("wizard.choice.text"), javax.swing.Box.createVerticalStrut(8), remember};
@@ -472,13 +481,20 @@ final class ReviewStep implements WizardStep {
         int answer = JOptionPane.showOptionDialog(dialog, message, I18n.t("wizard.invoice.title"),
                 JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
         Layout.Continuation source;
-        Path pdf = null;
+        byte[] pdf = null;
         switch (answer) {
             case 0 -> source = Layout.Continuation.PAGE1;
             case 1 -> {
-                pdf = choosePdf();
-                if (pdf == null)
+                Path file = choosePdf();
+                if (file == null)
                     return;
+                try {
+                    pdf = Files.readAllBytes(file);
+                } catch (IOException e) {
+                    Log.exception(e);
+                    show(failure(e));
+                    return;
+                }
                 source = Layout.Continuation.PDF;
             }
             case 2 -> source = Layout.Continuation.BLANK;
@@ -486,12 +502,14 @@ final class ReviewStep implements WizardStep {
                 return;
             }
         }
-        Layout layout = session.found.layout();
+        Layout layout = session.opened.layout();
+        byte[] letterhead = session.opened.letterhead();
         try {
             if (remember.isSelected())
-                ContinuationChoice.applyAndRemember(layout, source, pdf, session.template);
+                ContinuationChoice.applyAndRemember(layout, source, pdf, letterhead, session.template,
+                        TemplateFiles.password(session.template));
             else
-                ContinuationChoice.apply(layout, source, pdf, session.template);
+                ContinuationChoice.apply(layout, source, pdf, letterhead);
         } catch (IOException e) {
             Log.exception(e);
             if (layout.continuation != source) {

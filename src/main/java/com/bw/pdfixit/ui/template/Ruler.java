@@ -1,7 +1,7 @@
 package com.bw.pdfixit.ui.template;
 
 import com.bw.pdfixit.I18n;
-import com.bw.pdfixit.template.Rect;
+import com.bw.pdfixit.template.model.Rect;
 
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;

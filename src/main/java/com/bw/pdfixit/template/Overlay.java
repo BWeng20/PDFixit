@@ -6,12 +6,26 @@ import com.bw.pdfixit.QrCodes;
 import com.bw.pdfixit.fonts.ImportedFont;
 import com.bw.pdfixit.fonts.ImportedFonts;
 import com.bw.pdfixit.invoice.TextTemplate;
+import com.bw.pdfixit.template.model.Crop;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
+import com.bw.pdfixit.template.model.LayoutImage;
+import com.bw.pdfixit.template.model.Rect;
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBase;
+import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSObject;
 import org.apache.pdfbox.cos.COSStream;
+import org.apache.pdfbox.multipdf.LayerUtility;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDFormContentStream;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
@@ -41,8 +55,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,8 +71,8 @@ import java.util.Set;
  * Values are not shrunk or clipped: a value that doesn't fit its region is drawn anyway (so a preview shows it) and
  * reported as an error, see {@link #problems()}.<br>
  * Text is black (DeviceGray); pictures and colours use an ICCBased sRGB colour space, so the result is valid PDF/A
- * also with a CMYK output intent. One instance per document: fonts and pictures are embedded once (a picture that is
- * cropped in different ways once for each).
+ * also with a CMYK output intent. One instance per document: fonts and pictures are embedded once (a PNG or JPEG
+ * that is cropped in different ways once for each).
  */
 public class Overlay {
 
@@ -64,6 +80,11 @@ public class Overlay {
      * The gap between a label and its value on the same line, in mm.
      */
     public static final double LABEL_GAP = 2;
+
+    /**
+     * Fields whose left edges are at most this far apart, in mm, stand in one column for {@link Layout#alignValues}.
+     */
+    static final double SAME_X = 0.5;
 
     /**
      * Joins the lines of a value that is printed on one line, e.g. the return address.
@@ -121,6 +142,11 @@ public class Overlay {
     private final List<Placement> placements = new ArrayList<>();
     private final Set<String> reported = new HashSet<>();
     private final Map<Embedded, Picture> images = new HashMap<>();
+    /**
+     * The vector pictures as forms, by their names in {@link Layout#images}: each is imported once, also if it is
+     * cropped in different ways.
+     */
+    private final Map<String, PDFormXObject> vectors = new HashMap<>();
     private PDColorSpace srgb;
 
     /**
@@ -234,6 +260,7 @@ public class Overlay {
         try (PDPageContentStream cs = new PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND,
                 true, true)) {
             Canvas canvas = new Canvas(cs, page, this, pageNumber);
+            valueShifts = valueShifts(next);
             if (!next && layout.foldMarks != null) {
                 drawFoldMark(canvas, layout.foldMarks.upperFold);
                 drawFoldMark(canvas, layout.foldMarks.lowerFold);
@@ -280,6 +307,179 @@ public class Overlay {
                 }
             }
         }
+    }
+
+    /**
+     * Where the values of the fixed fields of the page start that stand in a column, see {@link #valueShifts(boolean)}.
+     */
+    private Map<Element, Float> valueShifts = Map.of();
+
+    /**
+     * The columns of fixed fields for {@link Layout#alignValues}: single-line fields with the label in front, left
+     * aligned, whose left edges are the same (see {@link #SAME_X}) and that stand one below the other, at most the height
+     * of the upper one apart. In a column all values start behind the widest label, as in a table. All fields of the
+     * column count, also those without a value in this invoice: the values stay at the same place in every invoice.
+     *
+     * @return For the fields of a column, the distance from the left edge of the field to its value in points.
+     */
+    Map<Element, Float> valueShifts(boolean next) throws IOException {
+        Map<Element, Float> shifts = new IdentityHashMap<>();
+        if (layout.alignValues)
+            for (List<Element> column : columns(next))
+                align(column, shifts);
+        return shifts;
+    }
+
+    /**
+     * The columns of fixed fields whose values are aligned, see {@link #valueShifts(boolean)}, each from top to bottom.
+     */
+    private List<List<Element>> columns(boolean next) {
+        List<List<Element>> columns = new ArrayList<>();
+        List<Element> candidates = new ArrayList<>();
+        for (Element e : layout.fields)
+            if (e.next == next && e.rect != null && labelInFront(e))
+                candidates.add(e);
+        candidates.sort((a, b) -> Double.compare(a.rect.x(), b.rect.x()));
+        for (int from = 0; from < candidates.size(); ) {
+            int to = from + 1;
+            while (to < candidates.size() && candidates.get(to).rect.x() - candidates.get(from).rect.x() <= SAME_X)
+                ++to;
+            List<Element> column = new ArrayList<>(candidates.subList(from, to));
+            column.sort((a, b) -> Double.compare(a.rect.y(), b.rect.y()));
+            int start = 0;
+            for (int i = 1; i <= column.size(); ++i) {
+                if (i < column.size()) {
+                    Rect above = column.get(i - 1).rect, below = column.get(i).rect;
+                    if (below.y() - (above.y() + above.height()) <= above.height())
+                        continue;
+                }
+                if (i - start > 1)
+                    columns.add(List.copyOf(column.subList(start, i)));
+                start = i;
+            }
+            from = to;
+        }
+        return columns;
+    }
+
+    private void align(List<Element> run, Map<Element, Float> shifts) throws IOException {
+        PDFont font = fonts.regular();
+        float column = 0;
+        for (Element e : run) {
+            String label = TextLayout.withoutMissing(font, TextLayout.clean(labelText(e)).replace('\n', ' '));
+            column = Math.max(column, (float) Rect.toPoints(e.rect.x()) + TextLayout.width(font, size(e), label));
+        }
+        column += (float) Rect.toPoints(LABEL_GAP);
+        for (Element e : run)
+            shifts.put(e, column - (float) Rect.toPoints(e.rect.x()));
+    }
+
+    /**
+     * Replaces the label of a fixed field by a text element with the label text where the label is printed, and
+     * switches the label off: then the label can be moved, formatted and changed like any text. The field gets the room
+     * of its value, so the invoice looks as before. A field in a column (see {@link Layout#alignValues}) is converted
+     * with all fields of its column, so that their values stay aligned. The fields and the texts are put into a new
+     * group, with the elements of the groups they were in.
+     * <p>
+     * The room of a label in front is wide enough for German and English. A label of its own place keeps it; a label
+     * above the value gets the first line of the field.
+     *
+     * @param layout The layout, changed here.
+     * @param field  A fixed field of the layout with a label that is shown.
+     * @return The new text elements, empty if the field has no label to convert.
+     */
+    public static List<Element> labelsToTexts(Layout layout, Element field) throws IOException {
+        if (field.type != Element.Type.FIELD || field.field() == null || field.isCode() || !field.isLabelShown()
+                || !layout.fields.contains(field) || field.rect == null)
+            return List.of();
+        List<Element> members = List.of(field);
+        Map<Element, Float> shift = new IdentityHashMap<>();
+        try (PDDocument document = new PDDocument()) {
+            for (Locale language : new Locale[]{Locale.GERMAN, Locale.ENGLISH}) {
+                Overlay overlay = new Overlay(document, layout, language);
+                if (labelInFront(field))
+                    for (List<Element> column : layout.alignValues ? overlay.columns(field.next) : List.<List<Element>>of())
+                        if (column.contains(field))
+                            members = column;
+                Map<Element, Float> shifts = overlay.valueShifts(field.next);
+                for (Element e : members) {
+                    Float s = shifts.get(e);
+                    if (s == null) {
+                        String label = TextLayout.withoutMissing(overlay.fonts.regular(),
+                                TextLayout.clean(overlay.labelText(e)).replace('\n', ' '));
+                        s = TextLayout.width(overlay.fonts.regular(), overlay.size(e), label)
+                                + (float) Rect.toPoints(LABEL_GAP);
+                    }
+                    shift.merge(e, s, Math::max);
+                }
+            }
+        }
+
+        // A new group, the groups of the members join it.
+        int group = 1;
+        Set<Integer> joined = new HashSet<>();
+        for (Element e : layout.fields) {
+            if (e.group != null)
+                group = Math.max(group, e.group + 1);
+            if (e.group != null && members.contains(e))
+                joined.add(e.group);
+        }
+        for (Element e : layout.fields)
+            if (e.group != null && joined.contains(e.group))
+                e.group = group;
+
+        List<Element> texts = new ArrayList<>();
+        for (Element e : members) {
+            Element text = new Element();
+            text.type = Element.Type.TEXT;
+            text.next = e.next;
+            text.size = e.size;
+            text.group = group;
+            if (e.label != null && e.label.text != null && !e.label.text.isBlank()) {
+                text.text.put("", e.label.text);
+                text.template = e.label.template;
+            } else {
+                text.text.put("de", defaultLabel(e.id, Locale.GERMAN));
+                text.text.put("en", defaultLabel(e.id, Locale.ENGLISH));
+            }
+            Rect r = e.rect;
+            if (e.label != null && e.label.rect != null) {
+                text.rect = e.label.rect;
+            } else if (isLine(e)) {
+                // Rounded up to a tenth of a millimetre: the label still fits.
+                double w = Math.min(r.width(), Math.ceil(Rect.toMm(shift.get(e)) * 10) / 10);
+                text.rect = new Rect(r.x(), r.y(), w, r.height());
+                e.rect = new Rect(r.x() + w, r.y(), r.width() - w, r.height());
+            } else {
+                float size = e.size != null ? e.size : layout.fontSize;
+                double h = Math.min(r.height(), Math.ceil(Rect.toMm(size * TextLayout.LINE_SPACING) * 10) / 10);
+                text.rect = new Rect(r.x(), r.y(), r.width(), h);
+                e.rect = new Rect(r.x(), r.y() + h, r.width(), r.height() - h);
+            }
+            e.label = new Label(false);
+            e.group = group;
+            layout.fields.add(layout.fields.indexOf(e), text);
+            texts.add(text);
+        }
+        return texts;
+    }
+
+    /**
+     * True for a fixed field that is printed on one line.
+     */
+    private static boolean isLine(Element e) {
+        LayoutField f = e.field();
+        return f != null && (f.kind == LayoutField.Kind.LINE || e.singleLine);
+    }
+
+    /**
+     * True for a fixed field that is printed on one line with its label in front and its value left aligned.
+     */
+    private static boolean labelInFront(Element e) {
+        LayoutField f = e.field();
+        return f != null && !e.isCode() && f.placement != LayoutField.Placement.FLOWING_ONLY
+                && (f.kind == LayoutField.Kind.LINE || e.singleLine) && e.isLabelShown()
+                && (e.label == null || e.label.rect == null) && (e.align == null || e.align == Element.Align.LEFT);
     }
 
     /**
@@ -384,12 +584,13 @@ public class Overlay {
             canvas.text(labelFont, size, box.getLowerLeftX(), box.getUpperRightY() - TextLayout.ascent(labelFont, size),
                     label);
         } else if (label != null && line) {
-            // In front of the value on the same line.
+            // In front of the value on the same line; in a column the values start behind the widest label.
             float w = TextLayout.width(labelFont, size, label);
             canvas.text(labelFont, size, x, top - TextLayout.ascent(labelFont, size), label);
-            float gap = (float) Rect.toPoints(LABEL_GAP);
-            x += w + gap;
-            width -= w + gap;
+            Float aligned = valueShifts.get(e);
+            float shift = aligned != null ? aligned : w + (float) Rect.toPoints(LABEL_GAP);
+            x += shift;
+            width -= shift;
         } else if (label != null) {
             // On a line of its own above the value.
             if (TextLayout.width(labelFont, size, label) > width + TOLERANCE)
@@ -496,7 +697,7 @@ public class Overlay {
             canvas.cs.setGraphicsStateParameters(state);
         }
         if (image instanceof PDFormXObject form) {
-            // An SVG, it fills a square of 1 x 1 as well.
+            // A vector picture, it fills a square of 1 x 1 as well.
             canvas.cs.transform(m);
             canvas.cs.drawForm(form);
         } else {
@@ -507,8 +708,9 @@ public class Overlay {
     }
 
     /**
-     * The picture of an image element, created once per document. What is cropped is not embedded, so it can't be
-     * recovered from the invoice. It is reduced to the resolution of its elements, if it gets smaller.
+     * The picture of an image element, created once per document. What is cropped of a PNG or JPEG is not embedded,
+     * so it can't be recovered from the invoice; it is reduced to the resolution of its elements, if it gets smaller.
+     * A vector picture is embedded whole, what is cropped is only hidden, see {@link #cropped}.
      *
      * @return The picture, null if it can't be used (reported).
      */
@@ -522,14 +724,17 @@ public class Overlay {
             reportOnce(e, "template.check.missingImage");
         } else if (data.isVector()) {
             try {
-                SvgPicture svg = SvgPicture.read(data.data());
-                SvgPicture.Embedded embedded = svg.embed(document, srgb(), e.crop);
-                Rectangle area = svg.area(e.crop);
-                picture = new Picture(embedded.form(), new PictureSize(e.image, e.crop, area.width, area.height,
-                        embedded.bytes(), area.width, area.height, embedded.bytes()));
-                if (!svg.missing.isEmpty())
-                    problems.add(new Problem(Problem.Severity.WARNING, I18n.t("svg.font",
-                            String.join(", ", svg.missing), e.name()), e, page));
+                PDFormXObject whole = vectors.get(e.image);
+                if (whole == null) {
+                    whole = importVector(data);
+                    vectors.put(e.image, whole);
+                }
+                PDRectangle box = whole.getBBox();
+                int width = Math.round(box.getWidth()), height = Math.round(box.getHeight());
+                Rectangle area = e.crop == null ? new Rectangle(width, height) : e.crop.area(width, height);
+                long bytes = data.data().length;
+                picture = new Picture(cropped(whole, area), new PictureSize(e.image, e.crop, area.width, area.height,
+                        bytes, area.width, area.height, bytes));
             } catch (IOException | RuntimeException ex) {
                 error(e, page, "template.fit.image", e.name(), ex.getMessage());
             }
@@ -558,6 +763,73 @@ public class Overlay {
         }
         images.put(key, picture);
         return picture;
+    }
+
+    /**
+     * The page of a vector picture as a form of the document. Its colour space, an ICCBased sRGB, is replaced by the
+     * one of the document ({@link #srgb()}): one ICC profile for all uses.
+     */
+    private PDFormXObject importVector(LayoutImage data) throws IOException {
+        try (PDDocument source = Loader.loadPDF(data.data())) {
+            PDFormXObject form = new LayerUtility(document).importPageAsForm(source, 0);
+            useSrgb(form.getCOSObject(), Collections.newSetFromMap(new IdentityHashMap<>()));
+            return form;
+        }
+    }
+
+    private void useSrgb(COSBase base, Set<COSBase> seen) throws IOException {
+        if (base instanceof COSObject o)
+            base = o.getObject();
+        if (base == null || !seen.add(base))
+            return;
+        if (base instanceof COSDictionary d) {
+            for (COSName key : new ArrayList<>(d.keySet())) {
+                COSBase value = d.getDictionaryObject(key);
+                if (isSrgb(value))
+                    d.setItem(key, srgb());
+                else
+                    useSrgb(value, seen);
+            }
+        } else if (base instanceof COSArray a) {
+            for (int i = 0; i < a.size(); ++i) {
+                COSBase value = a.getObject(i);
+                if (isSrgb(value))
+                    a.set(i, srgb());
+                else
+                    useSrgb(value, seen);
+            }
+        }
+    }
+
+    /**
+     * True for an ICCBased colour space with 3 components, the sRGB of a vector picture.
+     */
+    private boolean isSrgb(COSBase value) throws IOException {
+        return value instanceof COSArray a && a != srgb().getCOSObject() && a.size() == 2
+                && COSName.ICCBASED.equals(a.getObject(0)) && a.getObject(1) instanceof COSStream s
+                && s.getInt(COSName.N) == 3;
+    }
+
+    /**
+     * A vector picture that fills a square of 1 x 1, as an image. What is cropped is hidden by the box of the form; it
+     * is still in the document.
+     *
+     * @param area The part that is shown, in the units of the picture from its upper left corner.
+     */
+    private PDFormXObject cropped(PDFormXObject whole, Rectangle area) throws IOException {
+        PDRectangle box = whole.getBBox();
+        float left = box.getLowerLeftX() + area.x;
+        float bottom = box.getUpperRightY() - area.y - area.height;
+        PDFormXObject form = new PDFormXObject(document);
+        form.setResources(new PDResources());
+        form.setBBox(new PDRectangle(left, bottom, area.width, area.height));
+        Matrix m = Matrix.getScaleInstance(1f / area.width, 1f / area.height);
+        m.translate(-left, -bottom);
+        form.setMatrix(m.createAffineTransform());
+        try (PDFormContentStream cs = new PDFormContentStream(form)) {
+            cs.drawForm(whole);
+        }
+        return form;
     }
 
     /**

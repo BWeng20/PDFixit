@@ -1,8 +1,8 @@
 package com.bw.pdfixit.ui.template;
 
 import com.bw.pdfixit.I18n;
-import com.bw.pdfixit.template.Guide;
-import com.bw.pdfixit.template.Rect;
+import com.bw.pdfixit.template.model.Guide;
+import com.bw.pdfixit.template.model.Rect;
 import com.bw.pdfixit.ui.AreaCanvas;
 import com.bw.pdfixit.ui.ViewArea;
 
@@ -451,9 +451,13 @@ class LayoutCanvas extends AreaCanvas {
             case FLOW_VALUE, LABEL_PLACED, FLOW_LABEL -> new float[]{2f, 2f};
             default -> null;
         };
+        // The others of the group of the selected one: dashed in the colour of the selection, they move with it.
+        boolean companion = isCompanion(index);
+        if (companion)
+            dash = new float[]{4f, 3f};
         g2.setStroke(selected ? new BasicStroke(2f)
-                : new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, dash, 0f));
-        g2.setColor(selected ? Color.RED : kind.color);
+                : new BasicStroke(companion ? 1.5f : 1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, dash, 0f));
+        g2.setColor(selected || companion ? Color.RED : kind.color);
         g2.draw(shape);
         // The name above the region (inside if there is no room above), for the regions the user places.
         String name = index < names.size() ? names.get(index) : null;

@@ -113,9 +113,6 @@ public class Main implements Callable<Integer> {
     @Option(names = {"-tp", "--template"}, paramLabel = "<pdf file>", descriptionKey = "cli.template")
     private String template = null;
 
-    @Option(names = {"-ly", "--layout"}, paramLabel = "<json file>", descriptionKey = "cli.layout")
-    private String layout = null;
-
     @Option(names = {"-co", "--continuation"}, paramLabel = "<template|page1|blank|pdf file>", descriptionKey = "cli.continuation")
     private String continuation = null;
 
@@ -153,7 +150,7 @@ public class Main implements Callable<Integer> {
             return 10;
         }
 
-        for (String f : new String[]{generateInvoice, template, layout}) {
+        for (String f : new String[]{generateInvoice, template}) {
             if (f != null && !Files.exists(Paths.get(f))) {
                 System.err.println(I18n.t("cli.fileMissing", f));
                 return 10;
@@ -234,7 +231,7 @@ public class Main implements Callable<Integer> {
      */
     protected int executeCommands() {
 
-        if (generateInvoice != null || template != null || layout != null || continuation != null
+        if (generateInvoice != null || template != null || continuation != null
                 || pdfaLevel != null || language != null)
             return generateInvoice();
 
@@ -417,8 +414,8 @@ public class Main implements Callable<Integer> {
      * Generates an invoice from an XML file on a template, see {@link InvoiceGeneration}.
      */
     private int generateInvoice() {
-        final java.util.Set<String> allowed = java.util.Set.of("--generateInvoice", "--template", "--layout",
-                "--continuation", "--pdfaLevel", "--language", "--out", "--debug");
+        final java.util.Set<String> allowed = java.util.Set.of("--generateInvoice", "--template",
+                "--originalpassword", "--continuation", "--pdfaLevel", "--language", "--out", "--debug");
         boolean others = spec.commandLine().getParseResult().matchedOptions().stream()
                 .anyMatch(o -> !allowed.contains(o.longestName()));
         if (generateInvoice == null) {
@@ -442,8 +439,8 @@ public class Main implements Callable<Integer> {
             return 3;
         }
         try {
-            return InvoiceGeneration.generate(Paths.get(generateInvoice), Paths.get(template),
-                    layout == null ? null : Paths.get(layout), continuation,
+            return InvoiceGeneration.generate(Paths.get(generateInvoice), Paths.get(template), password2Load,
+                    continuation,
                     InvoiceGeneration.parseLevel(pdfaLevel), InvoiceGeneration.parseLanguage(language), outfile);
         } catch (IllegalArgumentException e) {
             System.err.println(e.getMessage());

@@ -1,5 +1,7 @@
 package com.bw.pdfixit.template;
 
+import com.bw.pdfixit.template.model.Layout;
+
 import java.awt.geom.Rectangle2D;
 
 /**

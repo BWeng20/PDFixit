@@ -28,7 +28,7 @@ public class UIPdfLoadWorker extends SwingWorker<PDDocument, Void> implements Pd
     protected final Path file;
     protected final MergeOptions mo;
     protected Consumer<PDDocument> consumer;
-    private final JPasswordField passwordField = new JPasswordField();
+    private final JPasswordField passwordField = new RevealPasswordField();
     private final String ownerPassword;
     private boolean finished = false;
     private volatile List<String> risks = List.of();

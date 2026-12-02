@@ -1,19 +1,28 @@
 package com.bw.pdfixit.template;
 
-import com.bw.pdfixit.SafeFile;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
+import com.bw.pdfixit.template.model.PageFormat;
+import com.bw.pdfixit.template.model.PageSize;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDResources;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * The generated template for an invoice without a letterhead: a PDF with one empty page and its layout file. Both are
- * kept in the settings directory, so the layout can be edited and is used again for the next invoice, as with any other
+ * The generated template for an invoice without a letterhead: a template file with one empty page, kept in the
+ * settings directory, so the layout can be edited and is used again for the next invoice, as with any other
  * template. The PDF is always A4; the size of the printed pages is the paper of the layout, see {@link #paper}.
  */
 public final class BlankTemplate {
@@ -66,29 +75,49 @@ public final class BlankTemplate {
     }
 
     /**
-     * Creates the template and its layout, if they don't exist. An edited layout is kept.
+     * Checks if the letterhead of a template is an empty page: the generated template, or a template that was made
+     * without letterhead. Its paper can be chosen freely, see {@link #paper}.
+     *
+     * @param letterhead The pages, see {@link TemplateFile.Template#letterhead()}.
      */
-    public static void create() throws IOException {
-        create(file(), LayoutFiles.defaultDirectory());
+    public static boolean isEmpty(byte[] letterhead) {
+        try (PDDocument document = Loader.loadPDF(letterhead)) {
+            if (document.getNumberOfPages() != 1)
+                return false;
+            PDPage page = document.getPage(0);
+            return !page.hasContents() && page.getAnnotations().isEmpty();
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**
-     * @param file      The template PDF.
-     * @param directory The layout directory, see {@link LayoutFiles}.
+     * The letterhead of a template without one: an empty A4 page.
      */
-    static void create(Path file, Path directory) throws IOException {
-        if (!Files.exists(file)) {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            try (PDDocument document = new PDDocument()) {
-                PDPage page = new PDPage(new PDRectangle((float) Rect.toPoints(PageSize.A4.width()),
-                        (float) Rect.toPoints(PageSize.A4.height())));
-                page.setResources(new PDResources());
-                document.addPage(page);
-                SafeFile.write(file, document::save);
-            }
+    public static byte[] letterhead() throws IOException {
+        try (PDDocument document = new PDDocument()) {
+            PDPage page = new PDPage(new PDRectangle((float) Rect.toPoints(PageSize.A4.width()),
+                    (float) Rect.toPoints(PageSize.A4.height())));
+            page.setResources(new PDResources());
+            document.addPage(page);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.save(out);
+            return out.toByteArray();
         }
-        if (LayoutFiles.find(file, directory).isDefault())
-            LayoutFiles.save(layout(PageSize.A4), file, directory);
+    }
+
+    /**
+     * Creates the generated template, if it doesn't exist. An edited layout is kept.
+     */
+    public static void create() throws IOException {
+        create(file());
+    }
+
+    static void create(Path file) throws IOException {
+        if (TemplateFile.isTemplate(file))
+            return;
+        Files.createDirectories(file.toAbsolutePath().getParent());
+        TemplateFile.write(file, letterhead(), layout(PageSize.A4), null);
     }
 
     /**

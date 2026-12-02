@@ -354,7 +354,7 @@ class InvoiceDataXmlTest {
         for (String field : InvoiceData.TEMPLATE_FIELDS)
             if (!List.of("buyer.contactName", "buyer.phone", "buyer.iban").contains(field))
                 Assertions.assertFalse(d.fill("{" + field + "}").isBlank(), field);
-        Assertions.assertTrue(com.bw.pdfixit.template.LayoutField.textFields().containsAll(InvoiceData.TEMPLATE_FIELDS));
+        Assertions.assertTrue(com.bw.pdfixit.template.model.LayoutField.textFields().containsAll(InvoiceData.TEMPLATE_FIELDS));
         for (String field : List.of("note", "paymentTerms", "paymentReference", "lines", "paymentCode"))
             Assertions.assertThrows(IllegalArgumentException.class, () -> d.fill("{" + field + "}"), field);
     }

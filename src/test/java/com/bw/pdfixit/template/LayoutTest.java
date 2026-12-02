@@ -2,6 +2,16 @@ package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.template.model.Crop;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Guide;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
+import com.bw.pdfixit.template.model.LayoutImage;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
+import com.bw.pdfixit.template.model.TableStyle;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -75,7 +85,7 @@ class LayoutTest {
                 "seller.vatId", "seller.taxId"))
             fixed(l, id, false);
         Assertions.assertTrue(l.parts.stream().anyMatch(e -> "deliveryDate".equals(e.id)));
-        Assertions.assertArrayEquals(l.toJson(null), Layout.fromJson(l.toJson(null), null).toJson(null));
+        Assertions.assertArrayEquals(l.toJson(), Layout.fromJson(l.toJson()).toJson());
 
         byte[] page;
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream os = new ByteArrayOutputStream()) {
@@ -111,7 +121,7 @@ class LayoutTest {
     void test_tableStyle() throws Exception {
         // The defaults are not written, so a layout without a style is not changed.
         Layout l = Layout.din5008(Layout.Form.B);
-        String json = new String(l.toJson(null), StandardCharsets.UTF_8);
+        String json = new String(l.toJson(), StandardCharsets.UTF_8);
         for (String key : List.of("lines\" :", "backgrounds", "overhang"))
             Assertions.assertFalse(json.contains("\"" + key), key);
 
@@ -123,7 +133,7 @@ class LayoutTest {
         l.tableStyle.rowBackground = new Color(0xf5f5f5);
         l.tableStyle.alternate = true;
         l.tableStyle.overhang = 3.5;
-        TableStyle s = Layout.fromJson(l.toJson(null), null).tableStyle;
+        TableStyle s = Layout.fromJson(l.toJson()).tableStyle;
         Assertions.assertEquals(0, s.headerLine);
         Assertions.assertEquals(0.25f, s.rowLine);
         Assertions.assertEquals(1.4f, s.endLine);
@@ -134,14 +144,14 @@ class LayoutTest {
         Assertions.assertEquals(3.5, s.overhang);
 
         l.tableStyle.columnScale = 0.8;
-        Assertions.assertEquals(0.8, Layout.fromJson(l.toJson(null), null).tableStyle.columnScale);
+        Assertions.assertEquals(0.8, Layout.fromJson(l.toJson()).tableStyle.columnScale);
         Assertions.assertEquals(1, s.columnScale);
 
         for (String table : List.of("\"columnScale\": 0.4", "\"columnScale\": 2.1", "\"lines\": {\"end\": -1}", "\"lines\": {\"rows\": 5}",
                 "\"lines\": {\"header\": \"thick\"}", "\"backgrounds\": {\"rows\": \"grey\"}",
                 "\"backgrounds\": {\"header\": \"#fff\"}", "\"overhang\": 21")) {
             byte[] bytes = ("{\"format\": \"pdfixit-layout\", \"table\": {" + table + "}}").getBytes(StandardCharsets.UTF_8);
-            Assertions.assertThrows(Layout.LayoutException.class, () -> Layout.fromJson(bytes, null), table);
+            Assertions.assertThrows(Layout.LayoutException.class, () -> Layout.fromJson(bytes), table);
         }
     }
 
@@ -167,28 +177,28 @@ class LayoutTest {
     @Test
     void test_guides() throws Exception {
         Layout l = Layout.din5008(Layout.Form.B);
-        Assertions.assertFalse(new String(l.toJson(null), StandardCharsets.UTF_8).contains("guides"));
+        Assertions.assertFalse(new String(l.toJson(), StandardCharsets.UTF_8).contains("guides"));
         l.guides.add(new Guide(false, true, 25));
         l.guides.add(new Guide(false, false, 98.5));
         l.guides.add(new Guide(true, false, 20));
-        Assertions.assertEquals(l.guides, Layout.fromJson(l.toJson(null), null).guides);
+        Assertions.assertEquals(l.guides, Layout.fromJson(l.toJson()).guides);
 
         for (String guides : List.of("{}", "[{\"page\": 1}]", "[{\"x\": \"left\"}]", "[{\"page\": 3, \"x\": 1}]")) {
             byte[] json = ("{\"format\": \"pdfixit-layout\", \"guides\": " + guides + "}").getBytes(StandardCharsets.UTF_8);
-            Assertions.assertThrows(Layout.LayoutException.class, () -> Layout.fromJson(json, null), guides);
+            Assertions.assertThrows(Layout.LayoutException.class, () -> Layout.fromJson(json), guides);
         }
     }
 
     /**
      * A layout with every kind of element and option.
      */
-    static Layout full(Path continuationFile) throws Exception {
+    static Layout full(byte[] continuationPdf) throws Exception {
         Layout l = Layout.din5008(Layout.Form.B);
         l.pageCount = 2;
         l.pageWidth = 210.0;
         l.pageHeight = 297.0;
         l.continuation = Layout.Continuation.PDF;
-        l.continuationFile = continuationFile;
+        l.continuationPdf = continuationPdf;
         l.fontName = "Tinos";
         l.fontSize = 9.5f;
         fixed(l, "issueDate", false).label = new Label(false);
@@ -222,23 +232,41 @@ class LayoutTest {
         stamp.text.put("", "Vielen Dank");
         stamp.next = true;
         stamp.rect = new Rect(25, 270, 60, 5);
+        stamp.group = 2;
         l.fields.add(stamp);
         l.putImage("signature", new LayoutImage(LayoutImage.PNG, new byte[]{(byte) 0x89, 'P', 'N', 'G', 1, 2, 3}));
         l.columns.clear();
         l.columns.addAll(List.of(Layout.Column.POS, Layout.Column.NAME, Layout.Column.UNIT, Layout.Column.VAT_PERCENT,
                 Layout.Column.TOTAL));
         l.tableHeader = false;
+        l.alignValues = false;
         return l;
+    }
+
+    @Test
+    void test_alignValuesAndGroups() throws Exception {
+        // The defaults are not written.
+        Layout l = Layout.din5008(Layout.Form.B);
+        String text = new String(l.toJson(), StandardCharsets.UTF_8);
+        Assertions.assertFalse(text.contains("alignValues"), text);
+        Assertions.assertFalse(text.contains("group"), text);
+        Assertions.assertTrue(Layout.fromJson(l.toJson()).alignValues);
+        for (String group : new String[]{"0", "-1", "1.5", "\"a\""}) {
+            String json = "{\"format\":\"pdfixit-layout\",\"fields\":[{\"id\":\"number\",\"page\":1,"
+                    + "\"rect\":[10,10,50,5],\"group\":" + group + "}]}";
+            Assertions.assertThrows(Layout.LayoutException.class,
+                    () -> Layout.fromJson(json.getBytes(StandardCharsets.UTF_8)), group);
+        }
     }
 
     @Test
     void test_spaceBefore() throws Exception {
         // The default is not written, 0 is.
         Layout l = Layout.din5008(Layout.Form.B);
-        Assertions.assertFalse(new String(l.toJson(null), StandardCharsets.UTF_8).contains("spaceBefore"));
+        Assertions.assertFalse(new String(l.toJson(), StandardCharsets.UTF_8).contains("spaceBefore"));
         l.parts.get(0).spaceBefore = 0.0;
         l.parts.get(1).spaceBefore = 12.5;
-        Layout read = Layout.fromJson(l.toJson(null), null);
+        Layout read = Layout.fromJson(l.toJson());
         Assertions.assertEquals(0.0, read.parts.get(0).spaceBefore);
         Assertions.assertEquals(12.5, read.parts.get(1).spaceBefore);
         Assertions.assertNull(read.parts.get(2).spaceBefore);
@@ -256,11 +284,11 @@ class LayoutTest {
         field.label.text = "Nr.";
         l.parts.add(field);
         // Off by default, so a text of an older layout stays as it is.
-        Assertions.assertFalse(new String(l.toJson(null), StandardCharsets.UTF_8).contains("template"));
-        Assertions.assertFalse(Layout.fromJson(l.toJson(null), null).parts.get(0).template);
+        Assertions.assertFalse(new String(l.toJson(), StandardCharsets.UTF_8).contains("template"));
+        Assertions.assertFalse(Layout.fromJson(l.toJson()).parts.get(0).template);
         text.template = true;
         field.label.template = true;
-        Layout read = Layout.fromJson(l.toJson(null), null);
+        Layout read = Layout.fromJson(l.toJson());
         Assertions.assertTrue(read.parts.get(0).template);
         Assertions.assertTrue(read.parts.get(1).label.template);
         Assertions.assertEquals("Nr.", read.parts.get(1).label.text);
@@ -278,9 +306,9 @@ class LayoutTest {
         code.label = new Label(true);
         Assertions.assertFalse(code.isLabelShown());
         code.label = null;
-        Assertions.assertNull(Layout.fromJson(l.toJson(null), null).parts.get(0).width);
+        Assertions.assertNull(Layout.fromJson(l.toJson()).parts.get(0).width);
         code.width = 42.5;
-        Assertions.assertEquals(42.5, Layout.fromJson(l.toJson(null), null).parts.get(0).width);
+        Assertions.assertEquals(42.5, Layout.fromJson(l.toJson()).parts.get(0).width);
     }
 
     @Test
@@ -288,11 +316,11 @@ class LayoutTest {
         // Off by default and not written then.
         Layout l = Layout.din5008(Layout.Form.A);
         Assertions.assertNull(l.foldMarks);
-        Assertions.assertFalse(new String(l.toJson(null), StandardCharsets.UTF_8).contains("foldMarks"));
-        Assertions.assertNull(Layout.fromJson(l.toJson(null), null).foldMarks);
+        Assertions.assertFalse(new String(l.toJson(), StandardCharsets.UTF_8).contains("foldMarks"));
+        Assertions.assertNull(Layout.fromJson(l.toJson()).foldMarks);
         l.foldMarks = Layout.Form.A;
         l.foldMarkLength = 6.5;
-        Layout read = Layout.fromJson(l.toJson(null), null);
+        Layout read = Layout.fromJson(l.toJson());
         Assertions.assertEquals(Layout.Form.A, read.foldMarks);
         Assertions.assertEquals(6.5, read.foldMarkLength);
     }
@@ -305,10 +333,10 @@ class LayoutTest {
         image.image = "logo";
         l.parts.add(image);
         // The defaults are not written.
-        String text = new String(l.toJson(null), StandardCharsets.UTF_8);
+        String text = new String(l.toJson(), StandardCharsets.UTF_8);
         for (String key : List.of("crop", "rotation", "opacity", "dpi"))
             Assertions.assertFalse(text.contains(key), text);
-        Element read = Layout.fromJson(l.toJson(null), null).parts.get(0);
+        Element read = Layout.fromJson(l.toJson()).parts.get(0);
         Assertions.assertNull(read.crop);
         Assertions.assertEquals(0, read.rotation);
         Assertions.assertEquals(100, read.opacity);
@@ -318,7 +346,7 @@ class LayoutTest {
         image.rotation = -12.5;
         image.opacity = 40;
         image.dpi = 300;
-        read = Layout.fromJson(l.toJson(null), null).parts.get(0);
+        read = Layout.fromJson(l.toJson()).parts.get(0);
         Assertions.assertEquals(image.crop, read.crop);
         Assertions.assertEquals(-12.5, read.rotation);
         Assertions.assertEquals(40, read.opacity);
@@ -328,26 +356,28 @@ class LayoutTest {
         String json = "{\"format\": \"pdfixit-layout\", \"body\": {\"parts\": "
                 + "[{\"type\": \"image\", \"image\": \"x\", \"rotation\": 270}]}}";
         Assertions.assertEquals(-90,
-                Layout.fromJson(json.getBytes(StandardCharsets.UTF_8), null).parts.get(0).rotation);
+                Layout.fromJson(json.getBytes(StandardCharsets.UTF_8)).parts.get(0).rotation);
     }
 
     @Test
     void test_roundTrip() throws Exception {
-        Path base = Path.of("layouts").toAbsolutePath();
-        Layout l = full(base.resolve("sub/next.pdf"));
-        byte[] json = l.toJson(base);
+        byte[] page = TemplateFile.firstPage(TestTemplates.continuationPdf());
+        Layout l = full(page);
+        byte[] json = l.toJson();
         String text = new String(json, StandardCharsets.UTF_8);
-        Assertions.assertTrue(text.contains("\"continuationFile\" : \"sub/next.pdf\""), text);
+        Assertions.assertTrue(text.contains("\"continuationPdf\" : \"JVBER"), text);
         Assertions.assertTrue(text.contains("\"format\" : \"pdfixit-layout\""), text);
         // Whole numbers without decimals.
         Assertions.assertTrue(text.contains("[ 25, 45, 80, 5 ]"), text);
         // A field without options is written as its id.
         Assertions.assertTrue(text.contains("\"lines\""), text);
 
-        Layout read = Layout.fromJson(json, base);
-        Assertions.assertArrayEquals(json, read.toJson(base));
-        Assertions.assertEquals(base.resolve("sub/next.pdf"), read.continuationFile);
+        Layout read = Layout.fromJson(json);
+        Assertions.assertArrayEquals(json, read.toJson());
+        Assertions.assertArrayEquals(page, read.continuationPdf);
         Assertions.assertEquals(Layout.Continuation.PDF, read.continuation);
+        Assertions.assertFalse(read.alignValues);
+        Assertions.assertEquals(2, read.fields.get(read.fields.size() - 1).group);
         Assertions.assertEquals("Tinos", read.fontName);
         Assertions.assertEquals(9.5f, read.fontSize);
         Assertions.assertEquals(2, read.pageCount);
@@ -375,10 +405,6 @@ class LayoutTest {
         Assertions.assertEquals("Vielen Dank", stamp.text("en"));
         Assertions.assertFalse(read.tableHeader);
         Assertions.assertEquals(l.columns, read.columns);
-
-        // Without a base directory the path is absolute.
-        String absolute = new String(l.toJson(null), StandardCharsets.UTF_8);
-        Assertions.assertTrue(absolute.contains(base.resolve("sub/next.pdf").toString().replace('\\', '/')), absolute);
     }
 
     /**
@@ -418,7 +444,7 @@ class LayoutTest {
                   "table": { "columns": ["pos", "name", "quantity", "price", "total"], "header": true }
                 }
                 """.formatted(Base64.getEncoder().encodeToString(new byte[]{1, 2, 3}));
-        Layout l = Layout.fromJson(json.getBytes(StandardCharsets.UTF_8), null);
+        Layout l = Layout.fromJson(json.getBytes(StandardCharsets.UTF_8));
         Assertions.assertEquals(Layout.Continuation.PAGE1, l.continuation);
         Assertions.assertEquals(6, l.fields.size());
         Assertions.assertEquals(10, l.parts.size());
@@ -434,7 +460,7 @@ class LayoutTest {
 
     private static void assertInvalid(String json) {
         Assertions.assertThrows(Layout.LayoutException.class,
-                () -> Layout.fromJson(json.getBytes(StandardCharsets.UTF_8), null), json);
+                () -> Layout.fromJson(json.getBytes(StandardCharsets.UTF_8)), json);
     }
 
     @Test
@@ -478,7 +504,7 @@ class LayoutTest {
         assertInvalid(head + "\"images\": {\"x\": {\"format\": \"png\", \"data\": \""
                 + Base64.getEncoder().encodeToString(new byte[Layout.MAX_IMAGE_BYTES + 1]) + "\"}}}");
         Layout.LayoutException newer = Assertions.assertThrows(Layout.LayoutException.class,
-                () -> Layout.fromJson((head + "\"version\": 2}").getBytes(StandardCharsets.UTF_8), null));
+                () -> Layout.fromJson((head + "\"version\": 2}").getBytes(StandardCharsets.UTF_8)));
         Assertions.assertTrue(newer.getMessage().contains("newer"), newer.getMessage());
     }
 
@@ -488,7 +514,7 @@ class LayoutTest {
         Assertions.assertTrue(Layout.isLayout(json));
         Assertions.assertFalse(Layout.isLayout("{\"a\": 1}".getBytes(StandardCharsets.UTF_8)));
         Assertions.assertFalse(Layout.isLayout("no json".getBytes(StandardCharsets.UTF_8)));
-        Layout l = Layout.fromJson(json, null);
+        Layout l = Layout.fromJson(json);
         Assertions.assertTrue(l.fields.isEmpty());
         Assertions.assertTrue(l.parts.isEmpty());
         Assertions.assertTrue(l.regions.isEmpty());

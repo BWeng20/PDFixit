@@ -1,4 +1,4 @@
-package com.bw.pdfixit.template;
+package com.bw.pdfixit.template.model;
 
 /**
  * The label of a field in the layout, e.g. "Rechnungsnummer" in front of the invoice number.<br>

@@ -1,8 +1,8 @@
 package com.bw.pdfixit.ui.template;
 
 import com.bw.pdfixit.I18n;
-import com.bw.pdfixit.template.PageFormat;
-import com.bw.pdfixit.template.PageSize;
+import com.bw.pdfixit.template.model.PageFormat;
+import com.bw.pdfixit.template.model.PageSize;
 
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JComboBox;
@@ -48,9 +48,23 @@ public final class PaperPanel extends JPanel {
                         isSelected, cellHasFocus);
             }
         });
-        format.addActionListener(e -> landscape.setEnabled(format.getSelectedItem() instanceof PageFormat));
+        format.addActionListener(e -> enableLandscape());
         add(format);
         add(landscape);
+    }
+
+    /**
+     * The orientation only goes with a format.
+     */
+    private void enableLandscape() {
+        landscape.setEnabled(isEnabled() && format.getSelectedItem() instanceof PageFormat);
+    }
+
+    @Override
+    public void setEnabled(boolean enabled) {
+        super.setEnabled(enabled);
+        format.setEnabled(enabled);
+        enableLandscape();
     }
 
     private static String orientation(boolean landscape) {
@@ -92,7 +106,7 @@ public final class PaperPanel extends JPanel {
         format.setSelectedItem(paper == null ? format.getItemAt(0) : paper.format());
         if (paper != null)
             landscape.setSelectedItem(paper.landscape());
-        landscape.setEnabled(paper != null);
+        enableLandscape();
     }
 
     /**

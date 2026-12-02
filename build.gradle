@@ -3,11 +3,10 @@ plugins {
     id 'application'
     id 'edu.sc.seis.launch4j' version '4.0.0'
     id 'org.asciidoctor.jvm.convert' version '4.0.5'
-    id 'org.asciidoctor.jvm.pdf' version '4.0.5'
 }
 
 group = 'io.github.bweng20'
-version = '3.1'
+version = '4.0'
 
 
 repositories {
@@ -46,7 +45,7 @@ dependencies {
     implementation "com.formdev:flatlaf-fonts-jetbrains-mono:2.304"
     implementation "com.formdev:flatlaf-fonts-roboto:2.137"
     implementation "com.formdev:flatlaf-fonts-roboto-mono:3.000"
-    implementation "io.github.bweng20:jSVGIcon:1.7"
+    implementation "io.github.bweng20:jSVGIcon:1.7.1"
 
     implementation 'org.bouncycastle:bcprov-jdk18on:1.86'
     implementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
@@ -225,7 +224,7 @@ application {
 
 tasks.register('copyPngs', Copy) {
     from layout.projectDirectory.dir("doc")
-    // Screenshots and the ZUGFeRD logo of the README.
+    // The screenshots of the README.
     include("*.png", "*.svg")
     into layout.buildDirectory.dir("doc/doc")
 }
@@ -239,47 +238,84 @@ tasks.register('copyDoc', Copy) {
     into layout.buildDirectory.dir("doc")
 }
 
-pdfThemes {
-    local 'basic', {
-        themeDir = file('src/docs/themes')
-        themeName = 'basic'
+// The fonts of the manual: Roboto and Roboto Mono, the same files the program brings along (FlatLaf font jars).
+// They are put into the page as data URIs: browsers don't load fonts from files beside a local page.
+def manualFontJars = configurations.runtimeClasspath.filter { it.name.startsWith('flatlaf-fonts-roboto') }
+
+tasks.register('manualFonts') {
+    def docinfo = layout.buildDirectory.file('doc/docinfo.html')
+    inputs.files(manualFontJars)
+    outputs.file(docinfo)
+    doLast {
+        // Family, file in the jar, style, weight.
+        def faces = [
+                ['Roboto', 'Roboto-Regular.ttf', 'normal', 400],
+                ['Roboto', 'Roboto-Italic.ttf', 'italic', 400],
+                ['Roboto', 'Roboto-Bold.ttf', 'normal', 700],
+                ['Roboto', 'Roboto-BoldItalic.ttf', 'italic', 700],
+                ['Roboto Mono', 'RobotoMono-Regular.ttf', 'normal', 400],
+                ['Roboto Mono', 'RobotoMono-Bold.ttf', 'normal', 700]]
+        def css = new StringBuilder('<style>\n')
+        faces.each { family, name, style, weight ->
+            byte[] bytes = null
+            manualFontJars.files.each { jar ->
+                new java.util.zip.ZipFile(jar).withCloseable { zip ->
+                    def entry = zip.entries().find { it.name.endsWith('/' + name) }
+                    if (entry != null)
+                        bytes = zip.getInputStream(entry).bytes
+                }
+            }
+            if (bytes == null)
+                throw new GradleException("Font $name not found in ${manualFontJars.files*.name}")
+            css << "@font-face{font-family:\"$family\";font-style:$style;font-weight:$weight;" +
+                    "src:url(data:font/ttf;base64,${bytes.encodeBase64()}) format(\"truetype\")}\n"
+        }
+        // Everything in Roboto, code in Roboto Mono.
+        css << '*{font-family:"Roboto",sans-serif !important}\n'
+        css << 'code,kbd,pre,pre *,samp,tt{font-family:"Roboto Mono",monospace !important}\n'
+        // Long ids (e.g. urn:...) in table cells may break, so that a table never gets wider than the page.
+        css << 'table.tableblock td,table.tableblock th{overflow-wrap:anywhere}\n'
+        css << '</style>\n'
+        docinfo.get().asFile.setText(css.toString(), 'UTF-8')
     }
 }
 
-
-asciidoctorPdf {
-    dependsOn(copyDoc)
-    // A changed theme or font creates the PDF again.
-    inputs.dir('src/docs/themes')
-    attributes 'pdf-themesdir': "${projectDir}/src/docs/themes",
-            'pdf-theme': 'basic', // Matches 'custom-theme.yml'
-            'pdf-fontsdir': "${projectDir}/src/docs/themes/fonts",
-            'toc': 'macro',
-            'toclevels': '2',
-            'sectnums': '',
-            'icons': 'font'
-
-    asciidoctorj {
-        options 'verbose': true
-    }
-
-    sourceDir  file('build/doc')
+// The README as one HTML page is the manual, opened in the browser. The pictures and the fonts are in the page
+// (data-uri, docinfo.html), the contents are a list on the left side. No web fonts and no icon fonts: nothing is
+// loaded from the internet.
+asciidoctor {
+    dependsOn(copyDoc, manualFonts)
+    inputs.files(tasks.named('manualFonts'))
+    sourceDir = layout.buildDirectory.dir('doc')
     sources {
         include 'README.adoc', 'README.*.adoc'
     }
-    outputDir = file('build/doc/pdf')
-
+    outputDir = layout.buildDirectory.dir('doc/html')
+    // The pictures are in the page, nothing to copy.
+    resources {
+        exclude '**'
+    }
+    attributes 'manual': '',
+            'data-uri': '',
+            'toc': 'left',
+            'toclevels': '2',
+            'sectnums': '',
+            'webfonts!': '',
+            'docinfo': 'shared',
+            'docinfodir': layout.buildDirectory.dir('doc').get().asFile.absolutePath,
+            'icons!': '',
+            'nofooter': ''
 }
 
-// The README as PDF is the manual. It is not part of the jar but lies beside it (see Manual.java), in the
-// distributions and when running with Gradle. asciidoctorPdf is only executed again if the README changed.
+// The manual is not part of the jar but lies beside it (see Manual.java), in the distributions and when running with
+// Gradle. asciidoctor is only executed again if the README changed.
 tasks.register('bundleManual', Copy) {
-    dependsOn asciidoctorPdf
-    // README.pdf is the English manual, README.de.pdf the German one (manual_de.pdf), and so on.
-    from(layout.buildDirectory.dir('doc/pdf')) {
-        include 'README*.pdf'
-        rename 'README.pdf', 'manual.pdf'
-        rename(/README\.(\w+)\.pdf/, 'manual_$1.pdf')
+    dependsOn asciidoctor
+    // README.html is the English manual, README.de.html the German one (manual_de.html), and so on.
+    from(layout.buildDirectory.dir('doc/html')) {
+        include 'README*.html'
+        rename 'README.html', 'manual.html'
+        rename(/README\.(\w+)\.html/, 'manual_$1.html')
     }
     into layout.buildDirectory.dir('manual')
 }
@@ -300,7 +336,7 @@ distributions.main.contents {
 
 tasks.named('run') {
     dependsOn 'bundleManual'
-    systemProperty 'pdfixit.manual', layout.buildDirectory.file('manual/manual.pdf').get().asFile.absolutePath
+    systemProperty 'pdfixit.manual', layout.buildDirectory.file('manual/manual.html').get().asFile.absolutePath
 }
 
 tasks.register('cleanJreDir', Delete) {

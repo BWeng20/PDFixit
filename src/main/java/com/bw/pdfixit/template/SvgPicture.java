@@ -1,16 +1,20 @@
 package com.bw.pdfixit.template;
 
 import com.bw.jtools.shape.AbstractShape;
+import com.bw.jtools.shape.Context;
 import com.bw.jtools.shape.ShapeGroup;
 import com.bw.jtools.shape.StyledShape;
 import com.bw.jtools.svg.SVGConverter;
 import com.bw.jtools.svg.SVGException;
 import com.bw.pdfixit.I18n;
+import com.bw.pdfixit.PdfStandard;
 import org.apache.pdfbox.cos.COSArray;
+import org.apache.pdfbox.cos.COSBoolean;
 import org.apache.pdfbox.cos.COSDictionary;
 import org.apache.pdfbox.cos.COSFloat;
 import org.apache.pdfbox.cos.COSInteger;
 import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSStream;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDFormContentStream;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -21,70 +25,89 @@ import org.apache.pdfbox.pdmodel.common.function.PDFunction;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColorSpace;
 import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceGray;
-import org.apache.pdfbox.pdmodel.graphics.color.PDDeviceRGB;
+import org.apache.pdfbox.pdmodel.graphics.color.PDICCBased;
 import org.apache.pdfbox.pdmodel.graphics.form.PDFormXObject;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShading;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType2;
 import org.apache.pdfbox.pdmodel.graphics.shading.PDShadingType3;
 import org.apache.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
-import org.apache.pdfbox.rendering.ImageType;
-import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.util.Matrix;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.LinearGradientPaint;
 import java.awt.MultipleGradientPaint;
 import java.awt.Paint;
 import java.awt.RadialGradientPaint;
-import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.geom.AffineTransform;
-import java.awt.geom.Area;
 import java.awt.geom.Line2D;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.zip.GZIPInputStream;
 
 /**
- * An SVG of a layout, written to a PDF as paths. {@link SvgReader} checks it, jSVG makes shapes of it. Lines are written
- * as their outlines. Nothing becomes pixels: gradients are shadings, a transparent gradient has a soft mask, and an
- * element with an opacity is a transparency group, so its parts don't show through each other.<br>
- * The size is the one of what is visible, without empty margins.
+ * An SVG as jSVG reads it, and its conversion to a PDF of paths. Used only when the user imports an SVG, see
+ * {@link SvgImport}: the layout keeps the PDF, not the SVG.<br>
+ * The PDF shows what jSVG draws. There is no check of the SVG; the user compares the drawing of jSVG with the PDF and
+ * decides. Lines are written as their outlines, so they look as jSVG draws them. Nothing becomes pixels: gradients are
+ * shadings, and a transparent gradient has a soft mask. jSVG puts the opacity of a group into the colours of its
+ * shapes, the PDF does the same. Filters (e.g. a shadow) are not written: their shapes are drawn without them.<br>
+ * The PDF shows an area of the drawing that the user chooses: at first {@link #content}, what is visible without empty
+ * margins. It may be bigger, then the PDF has a transparent margin, or include what lies outside of the area of the
+ * SVG ({@link #viewport}): jSVG cuts that off as a browser does, but often it is there by mistake, e.g. a letter that
+ * is a bit too low.
  */
 final class SvgPicture {
 
     /**
-     * The longer side of the picture in its own units. They are whole numbers, as the pixels of other pictures.
+     * The longer side of the picture in its own units, the size of the page of the PDF. A tenth of a unit is exact
+     * enough for any printed size.
      */
-    private static final int UNITS = 10_000;
+    static final int UNITS = 10_000;
 
     /**
-     * The limits: the parts of all paths, the parts of a path that can be cropped, the dashes of a line, and the
-     * coordinates outside of the picture.
+     * The most an SVG may have, also after unpacking an SVGZ. Not a check of the SVG: an SVGZ of a few kilobytes can
+     * unpack to gigabytes.
      */
-    private static final int MAX_SEGMENTS = 200_000, MAX_CROP_SEGMENTS = 5_000, MAX_DASHES = 5_000;
-    private static final double MAX_COORDINATE = 1e7;
+    static final int MAX_BYTES = 16 * 1024 * 1024;
 
+    /**
+     * The short parts of a gradient between two stops with linear values, see {@link Writer#function}.
+     */
+    private static final int LINEAR_PARTS = 8;
+
+    /**
+     * The drawing without the clip of the area of the SVG.
+     */
     private final AbstractShape root;
-    private final Map<String, Float> opacities;
-    private final Rectangle2D bounds;
-    private final double scale;
-    final int width, height;
     /**
-     * The fonts that are not there, see {@link SvgReader.Result#missing()}.
+     * The area of the SVG (its viewBox), null if it has none.
      */
-    final Set<String> missing;
+    final Rectangle2D viewport;
+    /**
+     * What is visible in the area of the SVG, without empty margins.
+     */
+    final Rectangle2D content;
+    /**
+     * Everything that is drawn, also outside of the area of the SVG.
+     */
+    final Rectangle2D all;
 
     /**
      * A shape that is painted, in the coordinates of its element.
@@ -92,108 +115,138 @@ final class SvgPicture {
     private record Painted(Shape shape, Paint paint) {
     }
 
-    private SvgPicture(AbstractShape root, SvgReader.Result svg) throws IOException {
-        this.root = root;
-        opacities = svg.opacities();
-        missing = svg.missing();
-        Bounds b = new Bounds();
-        b.add(root, new AffineTransform(), null);
-        bounds = b.result;
-        if (bounds == null || !(Math.max(bounds.getWidth(), bounds.getHeight()) > 1e-6)
-                || !(Math.min(bounds.getWidth(), bounds.getHeight()) > 1e-9))
+    private SvgPicture(AbstractShape svg) throws IOException {
+        // jSVG puts the drawing into a group that is clipped to the area of the SVG.
+        Shape clip = svg instanceof ShapeGroup g ? g.getClipping() : null;
+        if (clip != null) {
+            ShapeGroup g = (ShapeGroup) svg;
+            ShapeGroup free = new ShapeGroup(g.id_, g.filter_, null, g.aft_);
+            free.shapes_.addAll(g.shapes_);
+            free.setVisible(g.isVisible());
+            root = free;
+        } else
+            root = svg;
+        viewport = clip == null ? null : Bounds.exact(clip);
+        Bounds inside = new Bounds();
+        inside.add(svg, new AffineTransform(), null);
+        Bounds everything = new Bounds();
+        everything.add(root, new AffineTransform(), null);
+        all = everything.result;
+        if (!hasSize(all))
             throw new IOException(I18n.t("svg.empty"));
-        scale = UNITS / Math.max(bounds.getWidth(), bounds.getHeight());
-        width = Math.max(1, (int) Math.round(bounds.getWidth() * scale));
-        height = Math.max(1, (int) Math.round(bounds.getHeight() * scale));
+        // If nothing is inside of the area, what is outside is shown.
+        content = hasSize(inside.result) ? inside.result : all;
     }
 
     /**
-     * @throws IOException If it can't be used, with a message for the user.
+     * True if an area can be the size of a picture.
+     */
+    static boolean hasSize(Rectangle2D area) {
+        return area != null && Math.max(area.getWidth(), area.getHeight()) > 1e-6
+                && Math.min(area.getWidth(), area.getHeight()) > 1e-9;
+    }
+
+    /**
+     * The size of the PDF of an area: {@link #UNITS} on the longer side.
+     *
+     * @return Width and height, at least 1.
+     */
+    static int[] size(Rectangle2D area) {
+        double scale = UNITS / Math.max(area.getWidth(), area.getHeight());
+        return new int[]{Math.max(1, (int) Math.round(area.getWidth() * scale)),
+                Math.max(1, (int) Math.round(area.getHeight() * scale))};
+    }
+
+    /**
+     * Reads an SVG or an SVGZ with jSVG. Stops when the thread is interrupted.
+     *
+     * @throws IOException If jSVG can't read it or it draws nothing, with a message for the user.
      */
     static SvgPicture read(byte[] data) throws IOException {
-        SvgReader.Result svg = SvgReader.read(data);
-        try {
-            return new SvgPicture(SVGConverter.convert(svg.xml()), svg);
+        AbstractShape root;
+        try (InputStream in = new Limited(unpacked(data))) {
+            root = SVGConverter.convert(in);
         } catch (SVGException | RuntimeException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
+            if (cause instanceof IOException io)
+                throw io;
             throw new IOException(I18n.t("svg.invalid", String.valueOf(cause.getMessage())), e);
         }
+        if (root == null)
+            throw new IOException(I18n.t("svg.empty"));
+        return new SvgPicture(root);
     }
 
     /**
-     * The clip path of a group. jSVG has no method to get it. If it can't be read, the picture must not be used: it
-     * would show what should be hidden.
+     * An SVGZ is an SVG packed with gzip.
      */
-    private static Shape clipping(ShapeGroup group) throws IOException {
-        try {
-            Field field = ShapeGroup.class.getDeclaredField("clipping_");
-            field.setAccessible(true);
-            return (Shape) field.get(group);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            throw new IOException(I18n.t("svg.clipAccess"), e);
+    private static InputStream unpacked(byte[] data) throws IOException {
+        InputStream in = new ByteArrayInputStream(data);
+        if (data.length > 1 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b)
+            return new GZIPInputStream(in);
+        return in;
+    }
+
+    /**
+     * Reads no more than {@link #MAX_BYTES}, and stops when the thread is interrupted (the import took too long).
+     */
+    private static final class Limited extends FilterInputStream {
+        private long count;
+
+        Limited(InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] b = new byte[1];
+            return read(b, 0, 1) < 0 ? -1 : b[0] & 0xff;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            stopIfInterrupted();
+            int n = super.read(b, off, len);
+            if (n > 0 && (count += n) > MAX_BYTES)
+                throw new IOException(I18n.t("svg.tooLarge", MAX_BYTES / (1024 * 1024)));
+            return n;
         }
     }
 
+    private static void stopIfInterrupted() throws InterruptedIOException {
+        if (Thread.currentThread().isInterrupted())
+            throw new InterruptedIOException();
+    }
+
     /**
-     * What a shape paints: its inside, then its line.
+     * What a shape paints: its inside, then its line. The paints are those jSVG uses: {@link Context#translatePaint}
+     * makes black of no paint, nothing of "none", and the current colour (black) of "currentColor".
      */
-    private static List<Painted> painted(StyledShape s) throws IOException {
+    private static List<Painted> painted(StyledShape s, Context colors) {
         List<Painted> result = new ArrayList<>();
-        // jSVG has a transparent color for "none". Null is a gradient that could not be made.
-        if (s.fill_ == null || s.stroke_ != null && s.paint_ == null)
-            throw new IOException(I18n.t("svg.gradient", ""));
-        if (isVisible(s.fill_) && !(s.shape_ instanceof Line2D))
-            result.add(new Painted(s.shape_, s.fill_));
-        // In Java a line without a width is a thin one.
-        if (s.stroke_ instanceof BasicStroke stroke && stroke.getLineWidth() > 0 && isVisible(s.paint_)) {
-            checkDashes(s.shape_, stroke);
-            result.add(new Painted(stroke.createStrokedShape(s.shape_), s.paint_));
+        Paint fill = colors.translatePaint(s.fill_);
+        if (isVisible(fill) && !(s.shape_ instanceof Line2D))
+            result.add(new Painted(s.shape_, fill));
+        // In Java a line without a width is a thin one, in SVG it is none.
+        if (s.stroke_ instanceof BasicStroke stroke && s.paint_ != null && stroke.getLineWidth() > 0) {
+            Paint line = colors.translatePaint(s.paint_);
+            if (isVisible(line))
+                result.add(new Painted(stroke.createStrokedShape(s.shape_), line));
         }
         return result;
     }
 
     private static boolean isVisible(Paint paint) {
-        return !(paint instanceof Color c) || c.getAlpha() > 0;
+        return paint != null && (!(paint instanceof Color c) || c.getAlpha() > 0);
     }
 
-    private static void checkDashes(Shape shape, BasicStroke stroke) throws IOException {
-        if (stroke.getDashArray() == null)
-            return;
-        double sum = 0;
-        for (float dash : stroke.getDashArray())
-            sum += dash;
-        // The control points are at least as far apart as the curve is long.
-        double length = 0, x = 0, y = 0, startX = 0, startY = 0;
-        double[] p = new double[6];
-        for (PathIterator i = shape.getPathIterator(null); !i.isDone(); i.next()) {
-            int type = i.currentSegment(p);
-            if (type == PathIterator.SEG_CLOSE) {
-                length += Point2D.distance(x, y, startX, startY);
-                x = startX;
-                y = startY;
-                continue;
-            }
-            int points = type == PathIterator.SEG_CUBICTO ? 3 : type == PathIterator.SEG_QUADTO ? 2 : 1;
-            for (int k = 0; k < points; ++k) {
-                if (type != PathIterator.SEG_MOVETO)
-                    length += Point2D.distance(x, y, p[2 * k], p[2 * k + 1]);
-                x = p[2 * k];
-                y = p[2 * k + 1];
-            }
-            if (type == PathIterator.SEG_MOVETO) {
-                startX = x;
-                startY = y;
-            }
-        }
-        if (!(length / sum * stroke.getDashArray().length < MAX_DASHES))
-            throw new IOException(I18n.t("svg.tooComplex"));
-    }
-
-    private static int segments(Shape shape) {
-        int n = 0;
-        for (PathIterator i = shape.getPathIterator(null); !i.isDone(); i.next())
-            ++n;
-        return n;
+    /**
+     * The colours as jSVG paints them, with black as the current colour.
+     */
+    private static Context colors() {
+        Graphics2D g = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+        g.setPaint(Color.BLACK);
+        return new Context(g, false);
     }
 
     /**
@@ -201,15 +254,18 @@ final class SvgPicture {
      * the curves, so the size of the picture would depend on the version.
      */
     private static final class Bounds {
+        private final Context colors = colors();
         private Rectangle2D result;
-        private int segments;
 
         /**
          * @param at   From the coordinates of the parent to the ones of the drawing.
          * @param clip The bounds of the clip paths of the parents, null for none.
          */
         void add(AbstractShape s, AffineTransform at, Rectangle2D clip) throws IOException {
-            Shape path = s instanceof ShapeGroup g ? clipping(g) : ((StyledShape) s).clipping_;
+            stopIfInterrupted();
+            if (!s.isVisible())
+                return;
+            Shape path = s instanceof ShapeGroup g ? g.getClipping() : ((StyledShape) s).clipping_;
             Rectangle2D visible = clip;
             if (path != null) {
                 Rectangle2D b = exact(at.createTransformedShape(path));
@@ -225,7 +281,7 @@ final class SvgPicture {
                     add(child, inner, visible);
                 return;
             }
-            for (Painted p : painted((StyledShape) s)) {
+            for (Painted p : painted((StyledShape) s, colors)) {
                 Rectangle2D b = exact(inner.createTransformedShape(p.shape));
                 if (b != null && visible != null)
                     b = b.createIntersection(visible);
@@ -238,12 +294,9 @@ final class SvgPicture {
             }
         }
 
-        private Rectangle2D exact(Shape shape) throws IOException {
-            segments += segments(shape);
+        static Rectangle2D exact(Shape shape) {
             Rectangle2D rough = shape.getBounds2D();
             double size = Math.max(rough.getWidth(), rough.getHeight());
-            if (segments > MAX_SEGMENTS || !(size < Float.MAX_VALUE))
-                throw new IOException(I18n.t("svg.tooComplex"));
             double minX = Double.POSITIVE_INFINITY, minY = minX, maxX = Double.NEGATIVE_INFINITY, maxY = maxX;
             double[] p = new double[6];
             for (PathIterator i = shape.getPathIterator(null, Math.max(size / 100_000, 1e-9)); !i.isDone(); i.next())
@@ -257,59 +310,96 @@ final class SvgPicture {
         }
     }
 
+    // ---------------------------------------------------------------------------------------------- jSVG
+
+    /**
+     * Makes what lies outside of the area of the SVG pale in {@link #draw}.
+     */
+    private static final Color OUTSIDE = new Color(255, 255, 255, 170);
+
+    /**
+     * Draws an area of the picture with jSVG on white. What lies outside of the area of the SVG is pale: it is not
+     * part of the SVG as a browser shows it.
+     *
+     * @param area The area in the coordinates of the drawing.
+     * @param w    The width in pixels.
+     * @param h    The height in pixels.
+     */
+    BufferedImage draw(Rectangle2D area, int w, int h) {
+        BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try {
+            g.setColor(Color.WHITE);
+            g.fillRect(0, 0, w, h);
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g.scale(w / area.getWidth(), h / area.getHeight());
+            g.translate(-area.getX(), -area.getY());
+            // jSVG always draws inside its clip of the area of the SVG, which the root here doesn't have: a clip of
+            // what is shown takes its place, so clip paths in the drawing end as jSVG expects.
+            g.clip(area);
+            g.setPaint(Color.BLACK);
+            Context context = new Context(g);
+            try {
+                root.paint(context);
+            } finally {
+                context.dispose();
+            }
+            if (viewport != null) {
+                java.awt.geom.Area outside = new java.awt.geom.Area(area);
+                outside.subtract(new java.awt.geom.Area(viewport));
+                g.setComposite(java.awt.AlphaComposite.SrcOver);
+                g.setPaint(OUTSIDE);
+                g.fill(outside);
+            }
+        } finally {
+            g.dispose();
+        }
+        return image;
+    }
+
     // ---------------------------------------------------------------------------------------------- PDF
 
     /**
-     * The part that is left of the picture, in its units.
-     */
-    Rectangle area(Crop crop) {
-        return crop == null ? new Rectangle(width, height) : crop.area(width, height);
-    }
-
-    /**
-     * The picture as it is in a PDF.
+     * An area of the picture as a PDF of one page, {@link #UNITS} on the longer side, see {@link #size}. Everything in
+     * the area is in it, also what lies outside of the area of the SVG. The colours are in an ICCBased sRGB colour
+     * space, see {@link Overlay#image}. Stops when the thread is interrupted.
      *
-     * @param form  It fills a square of 1 x 1, as an image.
-     * @param bytes What it takes in the PDF.
+     * @param area The area in the coordinates of the drawing.
      */
-    record Embedded(PDFormXObject form, long bytes) {
-    }
-
-    /**
-     * Writes the picture to a document.
-     *
-     * @param rgb  The colour space of the colours, with the values of sRGB.
-     * @param crop Null for the whole picture. What is cropped is not in the document: the paths are cut.
-     */
-    Embedded embed(PDDocument document, PDColorSpace rgb, Crop crop) throws IOException {
-        Rectangle area = area(crop);
-        Writer writer = new Writer(document, rgb, area, crop != null);
-        // The y axis of an SVG goes down.
-        AffineTransform at = new AffineTransform(scale, 0, 0, -scale, -bounds.getX() * scale - area.x,
-                area.getHeight() + area.y + bounds.getY() * scale);
-        PDFormXObject form = writer.form(root, at, false);
-        form.setMatrix(AffineTransform.getScaleInstance(1.0 / area.width, 1.0 / area.height));
-        return new Embedded(form, writer.bytes);
-    }
-
-    /**
-     * Draws the whole picture with a transparent background.
-     *
-     * @param size The longer side in pixels.
-     */
-    BufferedImage render(int size) throws IOException {
-        // Whole pixels: otherwise the last row would be cut off.
-        int w = Math.max(1, Math.round((float) width * size / UNITS));
-        int h = Math.max(1, Math.round((float) height * size / UNITS));
+    byte[] toPdf(Rectangle2D area) throws IOException {
+        int[] size = size(area);
+        int width = size[0], height = size[1];
+        double scale = UNITS / Math.max(area.getWidth(), area.getHeight());
         try (PDDocument document = new PDDocument()) {
-            PDPage page = new PDPage(new PDRectangle(w, h));
+            PDPage page = new PDPage(new PDRectangle(width, height));
             document.addPage(page);
+            Writer writer = new Writer(document, srgb(document), width, height);
+            // The y axis of an SVG goes down.
+            AffineTransform at = new AffineTransform(scale, 0, 0, -scale, -area.getX() * scale,
+                    height + area.getY() * scale);
+            PDFormXObject form = writer.form(root, at);
             try (PDPageContentStream cs = new PDPageContentStream(document, page)) {
-                cs.transform(Matrix.getScaleInstance(w, h));
-                cs.drawForm(embed(document, PDDeviceRGB.INSTANCE, null).form);
+                cs.drawForm(form);
             }
-            return new PDFRenderer(document).renderImage(0, 1, ImageType.ARGB);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.save(out);
+            return out.toByteArray();
         }
+    }
+
+    private static PDColorSpace srgb(PDDocument document) throws IOException {
+        COSStream stream = document.getDocument().createCOSStream();
+        try (InputStream icc = PdfStandard.openSrgbProfile();
+             OutputStream os = stream.createOutputStream(COSName.FLATE_DECODE)) {
+            icc.transferTo(os);
+        }
+        stream.setInt(COSName.N, 3);
+        COSArray array = new COSArray();
+        array.add(COSName.ICCBASED);
+        array.add(stream);
+        return PDICCBased.create(array, null);
     }
 
     /**
@@ -332,24 +422,24 @@ final class SvgPicture {
     private final class Writer {
         private final PDDocument document;
         private final PDColorSpace rgb;
-        private final Rectangle area;
-        private final boolean cropped;
+        private final Context colors = colors();
         private final Map<Integer, PDExtendedGraphicsState> alphas = new HashMap<>();
-        private long bytes;
-        private int segments;
+        /**
+         * The size of the page.
+         */
+        private final int width, height;
 
-        Writer(PDDocument document, PDColorSpace rgb, Rectangle area, boolean cropped) {
+        Writer(PDDocument document, PDColorSpace rgb, int width, int height) {
             this.document = document;
             this.rgb = rgb;
-            this.area = new Rectangle(area.width, area.height);
-            this.cropped = cropped;
+            this.width = width;
+            this.height = height;
         }
 
         private PDFormXObject group(PDColorSpace colorSpace) {
             PDFormXObject form = new PDFormXObject(document);
             form.setResources(new PDResources());
-            form.setBBox(new PDRectangle(area.width, area.height));
-            // Its opacity is the one of the result, not of each part.
+            form.setBBox(new PDRectangle(width, height));
             COSDictionary group = new COSDictionary();
             group.setItem(COSName.TYPE, COSName.GROUP);
             group.setItem(COSName.S, COSName.TRANSPARENCY);
@@ -370,40 +460,30 @@ final class SvgPicture {
             try (OutputStream os = form.getCOSObject().createOutputStream(COSName.FLATE_DECODE)) {
                 os.write(content);
             }
-            bytes += form.getCOSObject().getLength();
         }
 
         /**
-         * A transparency group with an element.
-         *
-         * @param inner True if its opacity is already set outside.
+         * A transparency group with the whole picture.
          */
-        PDFormXObject form(AbstractShape s, AffineTransform at, boolean inner) throws IOException {
+        PDFormXObject form(AbstractShape s, AffineTransform at) throws IOException {
             PDFormXObject form = group(null);
             try (PDFormContentStream cs = new PDFormContentStream(form)) {
-                draw(new Target(cs), s, at, inner);
+                draw(new Target(cs), s, at);
             }
             finish(form);
             return form;
         }
 
-        private void draw(Target t, AbstractShape s, AffineTransform at, boolean inner) throws IOException {
-            Float opacity = inner ? null : opacities.get(s.id_);
-            if (opacity != null) {
-                int alpha = Math.round(opacity * 255);
-                if (alpha > 0) {
-                    PDFormXObject form = form(s, at, true);
-                    setAlpha(t, alpha);
-                    t.cs.drawForm(form);
-                }
+        private void draw(Target t, AbstractShape s, AffineTransform at) throws IOException {
+            stopIfInterrupted();
+            if (!s.isVisible())
                 return;
-            }
-            Shape clip = s instanceof ShapeGroup g ? clipping(g) : ((StyledShape) s).clipping_;
+            Shape clip = s instanceof ShapeGroup g ? g.getClipping() : ((StyledShape) s).clipping_;
             int oldRgb = t.rgb, oldAlpha = t.alpha;
             if (clip != null) {
                 // It is in the coordinates of the parent.
-                Shape path = cut(at.createTransformedShape(clip));
-                if (path == null)
+                Shape path = at.createTransformedShape(clip);
+                if (isEmpty(path))
                     return;
                 t.cs.saveGraphicsState();
                 clip(t, path);
@@ -413,11 +493,11 @@ final class SvgPicture {
                 own.concatenate(s.aft_);
             if (s instanceof ShapeGroup g)
                 for (AbstractShape child : g.shapes_)
-                    draw(t, child, own, false);
+                    draw(t, child, own);
             else
-                for (Painted p : painted((StyledShape) s)) {
-                    Shape path = cut(own.createTransformedShape(p.shape));
-                    if (path != null)
+                for (Painted p : painted((StyledShape) s, colors)) {
+                    Shape path = own.createTransformedShape(p.shape);
+                    if (!isEmpty(path))
                         paint(t, path, p.paint, own);
                 }
             if (clip != null) {
@@ -427,28 +507,8 @@ final class SvgPicture {
             }
         }
 
-        /**
-         * Cuts off what is cropped.
-         *
-         * @return Null if nothing is left, or the path is empty.
-         */
-        private Shape cut(Shape shape) throws IOException {
-            int n = segments(shape);
-            if (n == 0)
-                return null;
-            if (!cropped)
-                return shape;
-            Rectangle2D b = shape.getBounds2D();
-            if (area.contains(b))
-                return shape;
-            // Not intersects(): a thin shape may have no width.
-            if (b.getMaxX() < 0 || b.getMaxY() < 0 || b.getX() > area.width || b.getY() > area.height)
-                return null;
-            if (n > MAX_CROP_SEGMENTS)
-                throw new IOException(I18n.t("svg.cropTooComplex"));
-            Area rest = new Area(shape);
-            rest.intersect(new Area(area));
-            return rest.isEmpty() ? null : rest;
+        private static boolean isEmpty(Shape path) {
+            return path.getPathIterator(null).isDone();
         }
 
         private void paint(Target t, Shape path, Paint paint, AffineTransform at) throws IOException {
@@ -533,13 +593,12 @@ final class SvgPicture {
         }
 
         /**
-         * A gradient between the values of sRGB, as SVG has it by default. jSVG asks for linear ones.
+         * A gradient as jSVG has it, see {@link #function}.
          *
          * @param opacity True for the opacity as a gray gradient, false for the colours.
          */
         private PDShading shading(MultipleGradientPaint paint, boolean opacity) throws IOException {
             PDShading shading;
-            COSArray coords;
             if (paint instanceof RadialGradientPaint r) {
                 Point2D center = r.getCenterPoint(), focus = r.getFocusPoint();
                 double dx = focus.getX() - center.getX(), dy = focus.getY() - center.getY();
@@ -548,31 +607,31 @@ final class SvgPicture {
                 double factor = distance > max ? max / distance : 1;
                 PDShadingType3 radial = new PDShadingType3(new COSDictionary());
                 radial.setShadingType(PDShading.SHADING_TYPE3);
-                coords = numbers(center.getX() + dx * factor, center.getY() + dy * factor, 0, center.getX(),
-                        center.getY(), r.getRadius());
-                radial.setCoords(coords);
+                radial.setCoords(numbers(center.getX() + dx * factor, center.getY() + dy * factor, 0, center.getX(),
+                        center.getY(), r.getRadius()));
                 shading = radial;
             } else {
                 LinearGradientPaint l = (LinearGradientPaint) paint;
                 PDShadingType2 linear = new PDShadingType2(new COSDictionary());
                 linear.setShadingType(PDShading.SHADING_TYPE2);
-                coords = numbers(l.getStartPoint().getX(), l.getStartPoint().getY(), l.getEndPoint().getX(),
-                        l.getEndPoint().getY());
-                linear.setCoords(coords);
+                linear.setCoords(numbers(l.getStartPoint().getX(), l.getStartPoint().getY(), l.getEndPoint().getX(),
+                        l.getEndPoint().getY()));
                 shading = linear;
             }
             shading.setColorSpace(opacity ? PDDeviceGray.INSTANCE : rgb);
             shading.setFunction(PDFunction.create(function(paint, opacity)));
             COSArray extend = new COSArray();
-            extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
-            extend.add(org.apache.pdfbox.cos.COSBoolean.TRUE);
+            extend.add(COSBoolean.TRUE);
+            extend.add(COSBoolean.TRUE);
             shading.getCOSObject().setItem(COSName.EXTEND, extend);
             return shading;
         }
 
         /**
          * The colours or opacities from 0 to 1: a part for each pair of stops. The first and the last one go on to the
-         * ends.
+         * ends.<br>
+         * The colours change as in the gradient of jSVG: between linear values if it asks for them (SVG has the values
+         * of sRGB by default). A PDF has only the values of sRGB, so each part is then made of short ones.
          */
         private COSDictionary function(MultipleGradientPaint paint, boolean opacity) {
             List<Float> offsets = new ArrayList<>();
@@ -592,19 +651,27 @@ final class SvgPicture {
                     values.add(value);
                 }
             }
+            boolean linear = !opacity
+                    && paint.getColorSpace() == MultipleGradientPaint.ColorSpaceType.LINEAR_RGB;
             COSArray functions = new COSArray(), limits = new COSArray(), encode = new COSArray();
             for (int i = 0; i + 1 < offsets.size(); ++i) {
-                COSDictionary part = new COSDictionary();
-                part.setInt(COSName.FUNCTION_TYPE, 2);
-                part.setItem(COSName.DOMAIN, numbers(0, 1));
-                part.setItem(COSName.C0, numbers(values.get(i)));
-                part.setItem(COSName.C1, numbers(values.get(i + 1)));
-                part.setInt(COSName.N, 1);
-                functions.add(part);
-                if (i > 0)
-                    limits.add(new COSFloat(offsets.get(i)));
-                encode.add(COSInteger.ZERO);
-                encode.add(COSInteger.ONE);
+                float from = offsets.get(i), to = offsets.get(i + 1);
+                int parts = linear && to > from ? LINEAR_PARTS : 1;
+                for (int k = 0; k < parts; ++k) {
+                    COSDictionary part = new COSDictionary();
+                    part.setInt(COSName.FUNCTION_TYPE, 2);
+                    part.setItem(COSName.DOMAIN, numbers(0, 1));
+                    part.setItem(COSName.C0, numbers(between(values.get(i), values.get(i + 1), (float) k / parts,
+                            linear)));
+                    part.setItem(COSName.C1, numbers(between(values.get(i), values.get(i + 1),
+                            (float) (k + 1) / parts, linear)));
+                    part.setInt(COSName.N, 1);
+                    functions.add(part);
+                    if (functions.size() > 1)
+                        limits.add(new COSFloat(from + (to - from) * k / parts));
+                    encode.add(COSInteger.ZERO);
+                    encode.add(COSInteger.ONE);
+                }
             }
             if (functions.size() == 1)
                 return (COSDictionary) functions.get(0);
@@ -634,8 +701,6 @@ final class SvgPicture {
             double x = 0, y = 0, startX = 0, startY = 0;
             PathIterator i = path.getPathIterator(null);
             for (; !i.isDone(); i.next()) {
-                if (++segments > 2 * MAX_SEGMENTS)
-                    throw new IOException(I18n.t("svg.tooComplex"));
                 switch (i.currentSegment(p)) {
                     case PathIterator.SEG_MOVETO -> {
                         t.cs.moveTo(round(p[0]), round(p[1]));
@@ -670,10 +735,35 @@ final class SvgPicture {
         }
     }
 
+    /**
+     * @throws IOException For a number a PDF can't have, e.g. of a coordinate far outside of the picture.
+     */
     private static float round(double value) throws IOException {
-        if (!(Math.abs(value) < MAX_COORDINATE))
-            throw new IOException(I18n.t("svg.tooComplex"));
+        if (!Double.isFinite(value))
+            throw new IOException(I18n.t("svg.invalid", String.valueOf(value)));
         return Math.round(value * 10) / 10f;
+    }
+
+    /**
+     * A value between two of sRGB.
+     *
+     * @param t      0 for the first, 1 for the second.
+     * @param linear True to mix the linear values, false to mix those of sRGB.
+     */
+    private static float[] between(float[] a, float[] b, float t, boolean linear) {
+        float[] result = new float[a.length];
+        for (int i = 0; i < a.length; ++i)
+            result[i] = linear ? toSrgb(toLinear(a[i]) + (toLinear(b[i]) - toLinear(a[i])) * t)
+                    : a[i] + (b[i] - a[i]) * t;
+        return result;
+    }
+
+    private static float toLinear(float v) {
+        return v <= 0.04045f ? v / 12.92f : (float) Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+
+    private static float toSrgb(float v) {
+        return v <= 0.0031308f ? v * 12.92f : (float) (1.055 * Math.pow(v, 1 / 2.4) - 0.055);
     }
 
     private static float[] components(Color c) {

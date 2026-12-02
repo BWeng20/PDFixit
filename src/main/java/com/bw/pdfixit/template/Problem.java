@@ -1,5 +1,7 @@
 package com.bw.pdfixit.template;
 
+import com.bw.pdfixit.template.model.Element;
+
 /**
  * A finding of the template check or of the engine.
  *

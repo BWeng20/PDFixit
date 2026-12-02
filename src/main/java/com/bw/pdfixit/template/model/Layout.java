@@ -1,4 +1,4 @@
-package com.bw.pdfixit.template;
+package com.bw.pdfixit.template.model;
 
 import com.bw.pdfixit.I18n;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -10,7 +10,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.awt.Color;
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -54,7 +53,7 @@ public class Layout {
          */
         PAGE1("page1"),
         /**
-         * The first page of another PDF, see {@link #continuationFile}.
+         * The first page of another PDF, see {@link #continuationPdf}.
          */
         PDF("pdf"),
         /**
@@ -118,8 +117,9 @@ public class Layout {
 
     /**
      * The size of the printed page 1, null for the size of the template. The page of the template is put on this
-     * paper, see {@link PageFit} and {@link #paperPosition}; all positions of the layout are on the paper. Change it
-     * with {@link PaperSetup}, which takes the elements along.
+     * paper, see {@link com.bw.pdfixit.template.PageFit PageFit} and {@link #paperPosition}; all positions of the
+     * layout are on the paper. Change it with {@link com.bw.pdfixit.template.PaperSetup PaperSetup}, which takes the
+     * elements along.
      */
     public PageSize paper;
 
@@ -152,9 +152,9 @@ public class Layout {
     public Continuation continuation;
 
     /**
-     * The PDF of {@link Continuation#PDF}, an absolute path (relative in the file, see {@link #toJson(Path)}).
+     * The page of {@link Continuation#PDF}: a PDF with that one page, stored in the layout.
      */
-    public Path continuationFile;
+    public byte[] continuationPdf;
 
     public String fontName = "Arimo";
     public float fontSize = 10;
@@ -188,6 +188,13 @@ public class Layout {
      * False to switch off the header row of the table.
      */
     public boolean tableHeader = true;
+
+    /**
+     * True to align the values of single-line fields that stand one below the other with their labels in front: they
+     * start behind the widest label, as in a table. For the fixed fields of a column and for consecutive parts of the
+     * body.
+     */
+    public boolean alignValues = true;
 
     /**
      * The lines and backgrounds of the table and the totals.
@@ -389,7 +396,7 @@ public class Layout {
     /**
      * Stores a picture for image elements.
      *
-     * @throws LayoutException If the picture is larger than {@link #MAX_IMAGE_BYTES} or not PNG or JPEG.
+     * @throws LayoutException If the picture is larger than {@link #MAX_IMAGE_BYTES} or not PNG, JPEG or PDF.
      */
     public void putImage(String name, LayoutImage image) throws LayoutException {
         if (!LayoutImage.PNG.equals(image.format()) && !LayoutImage.JPEG.equals(image.format())
@@ -423,12 +430,10 @@ public class Layout {
     /**
      * Reads a layout file.
      *
-     * @param json    The content of the file.
-     * @param baseDir The folder of the layout file, relative paths in it are resolved against it; null if the file
-     *                has absolute paths only.
+     * @param json The content of the file.
      * @throws LayoutException If it is no layout file or not valid.
      */
-    public static Layout fromJson(byte[] json, Path baseDir) throws LayoutException {
+    public static Layout fromJson(byte[] json) throws LayoutException {
         JsonNode root;
         try {
             root = MAPPER.readTree(json);
@@ -471,9 +476,13 @@ public class Layout {
             if (l.continuation == null)
                 throw invalid("continuation \"" + c + "\"");
         }
-        if (root.hasNonNull("continuationFile")) {
-            Path p = Path.of(root.get("continuationFile").asText());
-            l.continuationFile = (baseDir == null || p.isAbsolute() ? p : baseDir.resolve(p)).normalize();
+        l.alignValues = root.path("alignValues").asBoolean(true);
+        if (root.hasNonNull("continuationPdf")) {
+            try {
+                l.continuationPdf = Base64.getDecoder().decode(root.get("continuationPdf").asText());
+            } catch (IllegalArgumentException e) {
+                throw invalid("continuationPdf");
+            }
         }
         JsonNode font = root.get("font");
         if (font != null) {
@@ -486,6 +495,10 @@ public class Layout {
             if (!images.isObject())
                 throw invalid("images");
             for (var e : images.properties()) {
+                // An SVG of a development version: left out, its elements report the missing picture, and the user
+                // imports the SVG again.
+                if ("svg".equals(e.getValue().path("format").asText("")))
+                    continue;
                 byte[] data;
                 try {
                     // Line breaks of a hand-edited file are allowed, other characters are not.
@@ -727,6 +740,12 @@ public class Layout {
         JsonNode label = n.get("label");
         if (label != null && !label.isNull())
             e.label = label(label, where + ": " + e.name());
+        JsonNode group = n.get("group");
+        if (group != null && !group.isNull()) {
+            if (!group.isInt() || group.asInt() < 1)
+                throw invalid(where + ": " + e.name() + ": group " + group);
+            e.group = group.asInt();
+        }
         return e;
     }
 
@@ -793,11 +812,8 @@ public class Layout {
 
     /**
      * Writes the layout file.
-     *
-     * @param baseDir The folder the file is written to: {@link #continuationFile} is stored relative to it. Null to
-     *                store it as absolute path.
      */
-    public byte[] toJson(Path baseDir) {
+    public byte[] toJson() {
         ObjectNode root = MAPPER.createObjectNode();
         root.put("format", FORMAT);
         root.put("version", VERSION);
@@ -820,17 +836,10 @@ public class Layout {
         }
         if (continuation != null)
             root.put("continuation", continuation.json);
-        if (continuationFile != null) {
-            Path p = continuationFile;
-            if (baseDir != null) {
-                try {
-                    p = baseDir.toAbsolutePath().normalize().relativize(continuationFile.toAbsolutePath().normalize());
-                } catch (IllegalArgumentException e) {
-                    // Another drive: keep it absolute.
-                }
-            }
-            root.put("continuationFile", p.toString().replace('\\', '/'));
-        }
+        if (continuationPdf != null)
+            root.put("continuationPdf", Base64.getEncoder().encodeToString(continuationPdf));
+        if (!alignValues)
+            root.put("alignValues", false);
         ObjectNode font = root.putObject("font");
         font.put("name", fontName);
         number(font, "size", fontSize);
@@ -963,6 +972,8 @@ public class Layout {
             o.put("singleLine", true);
         if (e.spaceBefore != null)
             number(o, "spaceBefore", e.spaceBefore);
+        if (e.group != null)
+            o.put("group", e.group);
         Label l = e.label;
         if (l != null) {
             if (!l.shown)

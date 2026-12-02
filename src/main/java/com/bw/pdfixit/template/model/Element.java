@@ -1,4 +1,4 @@
-package com.bw.pdfixit.template;
+package com.bw.pdfixit.template.model;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -126,7 +126,8 @@ public class Element {
     public Double width;
 
     /**
-     * What is cut off from an image, null for nothing.
+     * What is cut off from an image, null for nothing. Of a PNG or JPEG it is not in the invoice; of a vector picture it
+     * is only hidden.
      */
     public Crop crop;
 
@@ -151,6 +152,12 @@ public class Element {
      * at the top of a page.
      */
     public Double spaceBefore;
+
+    /**
+     * The group of a fixed element, null for none. The elements of a group (on the same pages) are moved together in
+     * the layout editor, e.g. a field and the text in front of it. It doesn't change how they are printed.
+     */
+    public Integer group;
 
     public Element() {
     }

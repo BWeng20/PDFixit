@@ -1,4 +1,4 @@
-package com.bw.pdfixit.template;
+package com.bw.pdfixit.template.model;
 
 import java.util.HashSet;
 import java.util.Set;

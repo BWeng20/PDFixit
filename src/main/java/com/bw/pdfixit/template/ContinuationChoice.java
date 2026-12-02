@@ -1,7 +1,8 @@
 package com.bw.pdfixit.template;
 
+import com.bw.pdfixit.template.model.Layout;
+
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
@@ -16,27 +17,27 @@ public final class ContinuationChoice {
     /**
      * Sets the source of the following pages in the layout (in memory).
      *
-     * @param source {@link Layout.Continuation#PAGE1}, {@link Layout.Continuation#BLANK} or
-     *               {@link Layout.Continuation#PDF}.
-     * @param pdf      The PDF whose first page is used, only for {@link Layout.Continuation#PDF}.
-     * @param template The template PDF the layout belongs to.
+     * @param source     {@link Layout.Continuation#PAGE1}, {@link Layout.Continuation#BLANK} or
+     *                   {@link Layout.Continuation#PDF}.
+     * @param pdf        The PDF whose first page is used, only for {@link Layout.Continuation#PDF}.
+     * @param letterhead The pages of the template, see {@link TemplateFile.Template#letterhead()}.
      */
-    public static void apply(Layout layout, Layout.Continuation source, Path pdf, Path template) throws IOException {
+    public static void apply(Layout layout, Layout.Continuation source, byte[] pdf, byte[] letterhead)
+            throws IOException {
         if (source == Layout.Continuation.PDF && pdf == null)
             throw new IllegalArgumentException("A PDF is needed");
-        new PaperSetup(layout, Files.readAllBytes(template), BlankTemplate.isBlank(template))
-                .setContinuation(source, pdf);
+        new PaperSetup(layout, letterhead, BlankTemplate.isEmpty(letterhead)).setContinuation(source, pdf);
     }
 
     /**
-     * Sets the source and stores the layout of the template, so the question is not asked again.
+     * Sets the source and stores it in the template file, so the question is not asked again.
      *
-     * @param template The template PDF the layout belongs to.
-     * @return The layout file that was written.
+     * @param file     The template file.
+     * @param password The password of the template, null if it has none.
      */
-    public static Path applyAndRemember(Layout layout, Layout.Continuation source, Path pdf, Path template)
-            throws IOException {
-        apply(layout, source, pdf, template);
-        return LayoutFiles.save(layout, template);
+    public static void applyAndRemember(Layout layout, Layout.Continuation source, byte[] pdf, byte[] letterhead,
+                                        Path file, String password) throws IOException {
+        apply(layout, source, pdf, letterhead);
+        TemplateFile.write(file, letterhead, layout, password);
     }
 }

@@ -3,6 +3,7 @@ package com.bw.pdfixit.template;
 import com.bw.pdfixit.PdfStandard;
 import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.PdfTagger;
+import com.bw.pdfixit.template.model.Rect;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdfwriter.compress.CompressParameters;
 import org.apache.pdfbox.pdmodel.PDDocument;

@@ -1,4 +1,4 @@
-package com.bw.pdfixit.template;
+package com.bw.pdfixit.template.model;
 
 /**
  * Where the letterhead is placed on the paper, see {@link Layout#paperPosition}.

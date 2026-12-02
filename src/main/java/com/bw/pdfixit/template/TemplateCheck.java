@@ -5,6 +5,11 @@ import com.bw.pdfixit.PdfTagger;
 import com.bw.pdfixit.Redactor;
 import com.bw.pdfixit.fonts.PdfFonts;
 import com.bw.pdfixit.invoice.TextTemplate;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -43,27 +48,6 @@ public final class TemplateCheck {
      */
     public static boolean hasErrors(List<Problem> problems) {
         return problems.stream().anyMatch(p -> p.severity() == Problem.Severity.ERROR);
-    }
-
-    /**
-     * Checks a template file with the layout found for it.
-     */
-    public static List<Problem> check(Path template, LayoutFiles.Found found) {
-        List<Problem> problems = new ArrayList<>();
-        if (found.isDefault())
-            problems.add(info("template.check.defaultLayout"));
-        if (found.foreignBeside() != null)
-            problems.add(info("template.check.foreignJson", found.foreignBeside().getFileName(),
-                    found.file() != null ? found.file() : LayoutFiles.defaultDirectory()));
-        byte[] pdf;
-        try {
-            pdf = Files.readAllBytes(template);
-        } catch (IOException e) {
-            problems.add(error("template.check.unreadable", e.getMessage()));
-            return problems;
-        }
-        problems.addAll(check(pdf, found.layout()));
-        return problems;
     }
 
     /**
@@ -159,20 +143,17 @@ public final class TemplateCheck {
     }
 
     private static PDDocument loadContinuation(Layout layout, List<Problem> problems) {
-        Path file = layout.continuationFile;
-        if (file == null) {
-            problems.add(error("template.check.continuationMissing", "-"));
-            return null;
+        if (layout.continuationPdf != null) {
+            try {
+                PDDocument other = Loader.loadPDF(layout.continuationPdf);
+                if (other.getNumberOfPages() > 0)
+                    return other;
+                other.close();
+            } catch (IOException e) {
+                // Reported below.
+            }
         }
-        try {
-            PDDocument other = Loader.loadPDF(Files.readAllBytes(file));
-            if (other.getNumberOfPages() > 0)
-                return other;
-            other.close();
-        } catch (IOException e) {
-            // Reported below.
-        }
-        problems.add(error("template.check.continuationMissing", file));
+        problems.add(error("template.check.continuationMissing"));
         return null;
     }
 

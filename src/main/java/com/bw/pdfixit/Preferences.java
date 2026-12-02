@@ -41,6 +41,11 @@ public class Preferences {
     public final static String USER_PREF_LAST_TEMPLATE_DIR = "last-template-dir";
 
     /**
+     * User preferences key for the folder of the template files, see com.bw.pdfixit.ui.template.TemplateFiles.
+     */
+    public final static String USER_PREF_TEMPLATE_DIR = "template-dir";
+
+    /**
      * User preferences keys of the recently used templates: this prefix with 1 (the latest) to
      * {@link #RECENT_TEMPLATES}.
      */
@@ -64,6 +69,10 @@ public class Preferences {
      * User preferences key for the last directory of invoice XML files (import and export in the invoice editor).
      */
     public final static String USER_PREF_LAST_XML_DIR = "last-xml-dir";
+    /**
+     * Where the pages of the last invoice of the e-invoice wizard came from: BLANK, TEMPLATE or EXISTING.
+     */
+    public final static String USER_PREF_WIZARD_PAGES = "wizard-pages";
 
     /**
      * User preferences key for the last image directory the user selected.

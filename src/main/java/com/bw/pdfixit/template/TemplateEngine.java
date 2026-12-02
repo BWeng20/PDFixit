@@ -5,6 +5,10 @@ import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.PdfTagger;
 import com.bw.pdfixit.fonts.ImportedFont;
 import com.bw.pdfixit.fonts.ImportedFonts;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -78,14 +82,7 @@ public final class TemplateEngine {
      */
     public static Result render(byte[] template, Layout layout, InvoiceContent content, Locale language,
                                 PdfStandardProfile level, List<ImportedFont> fonts) throws IOException {
-        byte[] continuationPdf = null;
-        if (layout.continuation == Layout.Continuation.PDF && layout.continuationFile != null) {
-            try {
-                continuationPdf = Files.readAllBytes(layout.continuationFile);
-            } catch (IOException e) {
-                // The user is asked again, see below.
-            }
-        }
+        byte[] continuationPdf = layout.continuation == Layout.Continuation.PDF ? layout.continuationPdf : null;
         try (TemplatePreparer.Prepared prepared = TemplatePreparer.prepare(template, continuationPdf, level)) {
             PDDocument doc = prepared.document();
             PageFit.apply(doc, layout, false);

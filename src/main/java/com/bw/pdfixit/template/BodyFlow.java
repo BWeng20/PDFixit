@@ -2,6 +2,12 @@ package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.QrCodes;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.TableStyle;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
@@ -289,16 +295,18 @@ final class BodyFlow {
 
     /**
      * The x where the values of a run of consecutive single-line fields with the label in front start: behind the
-     * widest label. 0 if the part has no label in front.
+     * widest label; without {@link Layout#alignValues} behind its own label. 0 if the part has no label in front.
      */
     private float labelColumn(List<Element> parts, int index) throws IOException {
         if (!labelLeft(parts.get(index)))
             return 0;
         int from = index, to = index;
-        while (from > 0 && isLine(parts.get(from - 1)) && labelLeft(parts.get(from - 1)))
-            --from;
-        while (to + 1 < parts.size() && isLine(parts.get(to + 1)) && labelLeft(parts.get(to + 1)))
-            ++to;
+        if (overlay.layout.alignValues) {
+            while (from > 0 && isLine(parts.get(from - 1)) && labelLeft(parts.get(from - 1)))
+                --from;
+            while (to + 1 < parts.size() && isLine(parts.get(to + 1)) && labelLeft(parts.get(to + 1)))
+                ++to;
+        }
         float column = 0;
         for (int i = from; i <= to; ++i) {
             Element e = parts.get(i);

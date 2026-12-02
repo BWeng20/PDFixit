@@ -2,6 +2,14 @@ package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutImage;
+import com.bw.pdfixit.template.model.PageFormat;
+import com.bw.pdfixit.template.model.PageSize;
+import com.bw.pdfixit.template.model.Position;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -117,7 +125,7 @@ class PaperSetupTest {
             List<Rect> before = rects(l, true);
             setup.setPaper(A5, null, false);
             Assertions.assertEquals(A5, setup.paper(true));
-            Assertions.assertFalse(new String(l.toJson(null), "UTF-8").contains("nextPaper"));
+            Assertions.assertFalse(new String(l.toJson(), "UTF-8").contains("nextPaper"));
             assertInside(l, false, A5, "page 1");
             assertInside(l, true, A5, "following pages");
             Assertions.assertNotEquals(before, rects(l, true));
@@ -141,7 +149,7 @@ class PaperSetupTest {
                 String what = source + ", derived " + derived;
                 Layout l = Layout.din5008(Layout.Form.B);
                 l.continuation = source;
-                l.continuationFile = source == Layout.Continuation.PDF ? pdf : null;
+                l.continuationPdf = source == Layout.Continuation.PDF ? TestTemplates.continuationPdf() : null;
                 l.regions.removeIf(r -> r.next() && derived);
                 Rect body = TemplateEngine.nextRegion(l, source);
                 PaperSetup setup = new PaperSetup(l, template, false);
@@ -184,14 +192,14 @@ class PaperSetupTest {
                 Assertions.assertTrue(setup.isNext(null, null));
                 assertNear(first, rects(l, false), 0.1);
                 Assertions.assertEquals(10, l.fontSize, 0.05, what);
-                Assertions.assertFalse(new String(l.toJson(null), "UTF-8").contains("aper\""), what);
+                Assertions.assertFalse(new String(l.toJson(), "UTF-8").contains("aper\""), what);
                 render(template, l, PageSize.A4, PageSize.A4, what);
             }
         }
     }
 
     private static Layout reload(Layout l) throws Exception {
-        return Layout.fromJson(l.toJson(null), null);
+        return Layout.fromJson(l.toJson());
     }
 
     /**
@@ -240,21 +248,15 @@ class PaperSetupTest {
         Assertions.assertNull(l.nextPaper);
 
         // A PDF of another size.
-        Path small = tmp.resolve("small.pdf");
-        Files.write(small, emptyPdf(A5));
         List<Rect> a4 = rects(l, true);
-        setup.setContinuation(Layout.Continuation.PDF, small);
-        Assertions.assertEquals(small.toAbsolutePath().normalize(), l.continuationFile);
+        setup.setContinuation(Layout.Continuation.PDF, emptyPdf(A5));
+        Assertions.assertNotNull(l.continuationPdf);
         assertInside(l, true, A5, "A5 PDF");
         Assertions.assertEquals(first, rects(l, false));
         Assertions.assertFalse(TemplateCheck.hasErrors(TemplateCheck.check(template, l)));
-        // If it can't be read, the size is unknown: nothing is changed.
-        Files.delete(small);
-        List<Rect> a5 = rects(l, true);
+        Assertions.assertNotEquals(a4, rects(l, true));
         setup.setContinuation(Layout.Continuation.PAGE1, null);
-        Assertions.assertEquals(a5, rects(l, true));
-        Assertions.assertNull(l.continuationFile);
-        Assertions.assertNotEquals(a4, a5);
+        Assertions.assertNull(l.continuationPdf);
     }
 
     /**
@@ -307,8 +309,8 @@ class PaperSetupTest {
     @Test
     void test_blankPage() throws Exception {
         Path file = tmp.resolve("blank.pdf");
-        BlankTemplate.create(file, tmp.resolve("layouts"));
-        byte[] template = Files.readAllBytes(file);
+        BlankTemplate.create(file);
+        byte[] template = TemplateFile.read(file, null).letterhead();
         for (PageSize from : allSizes())
             for (PageSize to : allSizes()) {
                 String what = from.key() + " to " + to.key();
@@ -349,10 +351,9 @@ class PaperSetupTest {
     @Test
     void test_blankPageWithPdf() throws Exception {
         Path file = tmp.resolve("blank.pdf");
-        BlankTemplate.create(file, tmp.resolve("layouts"));
-        byte[] template = Files.readAllBytes(file);
-        Path pdf = tmp.resolve("next.pdf");
-        Files.write(pdf, TestTemplates.continuationPdf());
+        BlankTemplate.create(file);
+        byte[] template = TemplateFile.read(file, null).letterhead();
+        byte[] pdf = TestTemplates.continuationPdf();
         // A layout of an older version has no paper: A4.
         Layout l = BlankTemplate.layout();
         Assertions.assertNull(l.paper);
@@ -380,7 +381,7 @@ class PaperSetupTest {
         PaperSetup setup = new PaperSetup(l, template, false);
         Layout same = Layout.din5008(Layout.Form.A);
         setup.fit(same, PageSize.A4);
-        Assertions.assertArrayEquals(Layout.din5008(Layout.Form.A).toJson(null), same.toJson(null));
+        Assertions.assertArrayEquals(Layout.din5008(Layout.Form.A).toJson(), same.toJson());
 
         setup.setPaper(A5, null, false);
         setup.setNextPaper(A3, new Position(50, 60));

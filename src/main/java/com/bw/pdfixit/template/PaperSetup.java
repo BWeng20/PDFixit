@@ -1,5 +1,10 @@
 package com.bw.pdfixit.template;
 
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.PageSize;
+import com.bw.pdfixit.template.model.Position;
+import com.bw.pdfixit.template.model.Rect;
+
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 
@@ -43,7 +48,7 @@ public final class PaperSetup {
      * Checks if the following pages are made from a page of their own, so they have their own paper.
      */
     public boolean isSeparate() {
-        Layout.Continuation source = TemplateEngine.source(layout, pages, layout.continuationFile != null);
+        Layout.Continuation source = TemplateEngine.source(layout, pages, layout.continuationPdf != null);
         return source == Layout.Continuation.TEMPLATE || source == Layout.Continuation.PDF;
     }
 
@@ -77,7 +82,9 @@ public final class PaperSetup {
             return first;
         if (layout.continuation != Layout.Continuation.PDF)
             return second;
-        try (PDDocument document = Loader.loadPDF(Files.readAllBytes(layout.continuationFile))) {
+        if (layout.continuationPdf == null)
+            return null;
+        try (PDDocument document = Loader.loadPDF(layout.continuationPdf)) {
             return document.getNumberOfPages() > 0 ? TemplateCheck.sizeMm(document.getPage(0)) : null;
         } catch (IOException e) {
             // Reported by the check.
@@ -120,13 +127,15 @@ public final class PaperSetup {
      * don't follow the letterhead: it is another one.
      *
      * @param source Null for the default.
-     * @param pdf    The PDF, only for {@link Layout.Continuation#PDF}.
+     * @param pdf    The PDF, only for {@link Layout.Continuation#PDF}: its first page is stored in the layout.
+     * @throws IOException If the PDF can't be read.
      */
-    public void setContinuation(Layout.Continuation source, Path pdf) {
+    public void setContinuation(Layout.Continuation source, byte[] pdf) throws IOException {
+        byte[] page = source == Layout.Continuation.PDF ? TemplateFile.firstPage(pdf) : null;
         LayoutResizer.Sheet before = sheet(false), nextBefore = sheet(true);
         Rect nextRegion = TemplateEngine.nextRegion(layout, layout.continuation);
         layout.continuation = source;
-        layout.continuationFile = source == Layout.Continuation.PDF ? pdf.toAbsolutePath().normalize() : null;
+        layout.continuationPdf = page;
         if (!isSeparate())
             copyToNext();
         LayoutResizer.Sheet nextAfter = sheet(true);

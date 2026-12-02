@@ -2,6 +2,10 @@ package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.PageFormat;
+import com.bw.pdfixit.template.model.PageSize;
+import com.bw.pdfixit.template.model.Rect;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -29,20 +33,20 @@ class BlankTemplateTest {
 
     private Path create() throws Exception {
         Path file = tmp.resolve("templates").resolve("blank.pdf");
-        BlankTemplate.create(file, tmp.resolve("layouts"));
+        BlankTemplate.create(file);
         return file;
     }
 
     @Test
     void test_createdWithoutFindings() throws Exception {
         Path file = create();
-        try (PDDocument doc = Loader.loadPDF(Files.readAllBytes(file))) {
+        TemplateFile.Template opened = TemplateFile.read(file, null);
+        try (PDDocument doc = Loader.loadPDF(opened.letterhead())) {
             Assertions.assertEquals(1, doc.getNumberOfPages());
             Assertions.assertEquals("", new PDFTextStripper().getText(doc).trim());
         }
-        LayoutFiles.Found found = LayoutFiles.find(file, tmp.resolve("layouts"));
-        Assertions.assertFalse(found.isDefault());
-        Assertions.assertEquals(List.of(), TemplateCheck.check(file, found));
+        Assertions.assertTrue(BlankTemplate.isEmpty(opened.letterhead()));
+        Assertions.assertEquals(List.of(), TemplateCheck.check(opened.letterhead(), opened.layout()));
     }
 
     private static List<PageSize> allPages() {
@@ -70,7 +74,7 @@ class BlankTemplateTest {
         Assertions.assertEquals(PageSize.A4, a4.paper);
         a4.paper = null;
         a4.nextPaper = null;
-        Assertions.assertArrayEquals(BlankTemplate.layout().toJson(null), a4.toJson(null));
+        Assertions.assertArrayEquals(BlankTemplate.layout().toJson(), a4.toJson());
         Assertions.assertEquals(PageSize.A4, BlankTemplate.paper(a4));
     }
 
@@ -140,28 +144,28 @@ class BlankTemplateTest {
         Path file = create();
         Layout edited = BlankTemplate.layout();
         edited.fontName = "Tinos";
-        LayoutFiles.save(edited, file, tmp.resolve("layouts"));
+        TemplateFile.write(file, TemplateFile.read(file, null).letterhead(), edited, null);
         byte[] pdf = Files.readAllBytes(file);
 
         create();
-        Assertions.assertEquals("Tinos", LayoutFiles.find(file, tmp.resolve("layouts")).layout().fontName);
+        Assertions.assertEquals("Tinos", TemplateFile.read(file, null).layout().fontName);
         Assertions.assertArrayEquals(pdf, Files.readAllBytes(file));
 
-        // A deleted PDF is made again, with the edited layout.
+        // A deleted template is made again, with the layout to start with.
         Files.delete(file);
         create();
-        Assertions.assertTrue(Files.isRegularFile(file));
-        Assertions.assertEquals("Tinos", LayoutFiles.find(file, tmp.resolve("layouts")).layout().fontName);
+        Assertions.assertEquals("Arimo", TemplateFile.read(file, null).layout().fontName);
     }
 
     @Test
     void test_validInvoiceWithSellerData() throws Exception {
         Path file = create();
-        Layout layout = LayoutFiles.find(file, tmp.resolve("layouts")).layout();
+        TemplateFile.Template opened = TemplateFile.read(file, null);
+        Layout layout = opened.layout();
         InvoiceData data = InvoiceRendererTest.sample();
         data.seller.taxId = "123/456/78901";
         for (PdfStandardProfile level : TemplatePreparer.LEVELS) {
-            InvoiceRenderer.Generated g = InvoiceRenderer.generate(Files.readAllBytes(file), layout, data,
+            InvoiceRenderer.Generated g = InvoiceRenderer.generate(opened.letterhead(), layout, data,
                     Locale.GERMAN, level, List.of());
             Assertions.assertEquals(List.of(), g.render().problems());
             Assertions.assertTrue(g.isValid(), () -> level + ": " + g.validation().messages());
@@ -177,12 +181,13 @@ class BlankTemplateTest {
     @Test
     void test_longInvoiceNeedsNoChoice() throws Exception {
         Path file = create();
-        Layout layout = LayoutFiles.find(file, tmp.resolve("layouts")).layout();
+        TemplateFile.Template opened = TemplateFile.read(file, null);
+        Layout layout = opened.layout();
         InvoiceData data = InvoiceRendererTest.sample();
         for (int i = 0; i < 60; ++i)
             data.lines.add(new InvoiceData.Line("Position " + i, BigDecimal.ONE, "C62", BigDecimal.TEN,
                     new BigDecimal("19")));
-        InvoiceRenderer.Generated g = InvoiceRenderer.generate(Files.readAllBytes(file), layout, data, Locale.GERMAN,
+        InvoiceRenderer.Generated g = InvoiceRenderer.generate(opened.letterhead(), layout, data, Locale.GERMAN,
                 PdfStandardProfile.PDFA_3U, List.of());
         Assertions.assertFalse(g.render().choiceNeeded());
         Assertions.assertTrue(g.render().pageCount() > 1);

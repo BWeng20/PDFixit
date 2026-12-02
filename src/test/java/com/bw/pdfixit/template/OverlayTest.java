@@ -17,6 +17,14 @@ import com.bw.pdfixit.Redactor;
 import com.bw.pdfixit.ValidationResult;
 import com.bw.pdfixit.fonts.ImportedFont;
 import com.bw.pdfixit.fonts.PdfFonts;
+import com.bw.pdfixit.template.model.Crop;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
+import com.bw.pdfixit.template.model.LayoutImage;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSBase;
 import org.apache.pdfbox.cos.COSName;
@@ -269,6 +277,105 @@ class OverlayTest {
         Assertions.assertTrue(r.problems().isEmpty(), r.problems().toString());
         Assertions.assertEquals("", textIn(r.pdf(), 1, fixed(l, "deliveryDate", false).rect).trim());
         Assertions.assertEquals("", textIn(r.pdf(), 1, fixed(l, "buyerReference", false).rect).trim());
+    }
+
+    @Test
+    void test_valuesInAColumn() throws Exception {
+        // The footer of this layout has the bank details.
+        Layout l = Layout.modern();
+        Map<String, String> v = values();
+        v.put("seller.iban", "DE71 3933 3333 3333 3333 33");
+        v.put("seller.bic", "COBADEFFXXX");
+        v.put("seller.vatId", "DE123456789");
+        // IBAN and BIC stand one below the other: both values start behind "IBAN".
+        Result r = draw(l, DE, v);
+        Assertions.assertTrue(errors(r).isEmpty(), r.problems().toString());
+        double iban = find(r.pdf(), 1, "DE71 3933").getX();
+        double bic = find(r.pdf(), 1, "COBADEFFXXX").getX();
+        Assertions.assertEquals(iban, bic, 0.3);
+        Assertions.assertTrue(find(r.pdf(), 1, "BIC").getMaxX() + 5 < bic);
+        // Without a value the field still counts: the column stays where it is.
+        v.remove("seller.iban");
+        Assertions.assertEquals(bic, find(draw(l, DE, v).pdf(), 1, "COBADEFFXXX").getX(), 0.3);
+        v.put("seller.iban", "DE71 3933 3333 3333 3333 33");
+
+        // Switched off, each value starts right behind its own label.
+        l.alignValues = false;
+        r = draw(l, DE, v);
+        Assertions.assertTrue(find(r.pdf(), 1, "COBADEFFXXX").getX() < find(r.pdf(), 1, "DE71 3933").getX() - 2);
+        l.alignValues = true;
+
+        // A field that is moved away, or whose value is right-aligned, is on its own.
+        Element bicField = fixed(l, "seller.bic", false);
+        bicField.rect = new Rect(bicField.rect.x() + 1, bicField.rect.y(), bicField.rect.width(), bicField.rect.height());
+        r = draw(l, DE, v);
+        Assertions.assertTrue(find(r.pdf(), 1, "COBADEFFXXX").getX() < find(r.pdf(), 1, "DE71 3933").getX() - 2);
+        bicField.rect = new Rect(bicField.rect.x() - 1, bicField.rect.y() + 10, bicField.rect.width(),
+                bicField.rect.height());
+        r = draw(l, DE, v);
+        Assertions.assertTrue(find(r.pdf(), 1, "COBADEFFXXX").getX() < find(r.pdf(), 1, "DE71 3933").getX() - 2);
+    }
+
+    @Test
+    void test_labelsToTexts() throws Exception {
+        Layout l = Layout.modern();
+        Map<String, String> v = values();
+        v.put("seller.iban", "DE71 3933 3333 3333 3333 33");
+        v.put("seller.bic", "COBADEFFXXX");
+        byte[] before = draw(l, DE, v).pdf();
+        Element iban = fixed(l, "seller.iban", false);
+        Element bic = fixed(l, "seller.bic", false);
+        int count = l.fields.size();
+
+        // IBAN and BIC are a column: both are turned, so that their values stay aligned.
+        List<Element> texts = Overlay.labelsToTexts(l, iban);
+        Assertions.assertEquals(2, texts.size());
+        Assertions.assertEquals(count + 2, l.fields.size());
+        Assertions.assertEquals(l.fields.indexOf(iban) - 1, l.fields.indexOf(texts.get(0)));
+        Assertions.assertEquals("IBAN", texts.get(0).text("de"));
+        Assertions.assertEquals("BIC", texts.get(1).text("en"));
+        Assertions.assertFalse(iban.isLabelShown());
+        Assertions.assertFalse(bic.isLabelShown());
+        Assertions.assertNotNull(iban.group);
+        for (Element e : List.of(bic, texts.get(0), texts.get(1)))
+            Assertions.assertEquals(iban.group, e.group);
+        Assertions.assertEquals(iban.rect.x(), bic.rect.x());
+        Assertions.assertEquals(texts.get(0).rect.x() + texts.get(0).rect.width(), iban.rect.x(), 1e-9);
+
+        // Printed as before.
+        Result r = draw(l, DE, v);
+        Assertions.assertTrue(errors(r).isEmpty(), r.problems().toString());
+        for (String text : new String[]{"IBAN", "BIC", "DE71 3933", "COBADEFFXXX"})
+            Assertions.assertEquals(find(before, 1, text).getX(), find(r.pdf(), 1, text).getX(), 0.5, text);
+        // No label left to turn.
+        Assertions.assertTrue(Overlay.labelsToTexts(l, iban).isEmpty());
+        // The layout is still valid.
+        Layout read = Layout.fromJson(l.toJson());
+        Assertions.assertEquals(iban.group, fixed(read, "seller.iban", false).group);
+
+        // A label of its own place keeps it; one above the value gets the first line.
+        l = Layout.din5008(Layout.Form.B);
+        Element number = fixed(l, "number", false);
+        number.label = new Label();
+        number.label.text = "Nr.";
+        number.label.rect = new Rect(120, 50, 20, 5);
+        Rect numberRect = number.rect;
+        Element text = Overlay.labelsToTexts(l, number).get(0);
+        Assertions.assertEquals(new Rect(120, 50, 20, 5), text.rect);
+        Assertions.assertEquals(numberRect, number.rect);
+        Assertions.assertEquals("Nr.", text.text("de"));
+
+        Element address = fixed(l, "buyer.address", false);
+        address.label = new Label(true);
+        before = draw(l, DE, values()).pdf();
+        Rect addressRect = address.rect;
+        text = Overlay.labelsToTexts(l, address).get(0);
+        Assertions.assertEquals(addressRect.y(), text.rect.y());
+        Assertions.assertEquals(addressRect.y() + addressRect.height(), address.rect.y() + address.rect.height(), 1e-9);
+        r = draw(l, DE, values());
+        Assertions.assertTrue(errors(r).isEmpty(), r.problems().toString());
+        for (String t : new String[]{"Banuke", "Lunweg"})
+            Assertions.assertEquals(find(before, 1, t).getY(), find(r.pdf(), 1, t).getY(), 0.5, t);
     }
 
     @Test

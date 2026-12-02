@@ -1,5 +1,14 @@
 package com.bw.pdfixit.template;
 
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Guide;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.PageSize;
+import com.bw.pdfixit.template.model.Position;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
+import com.bw.pdfixit.template.model.TableStyle;
+
 import java.util.ArrayList;
 import java.util.List;
 

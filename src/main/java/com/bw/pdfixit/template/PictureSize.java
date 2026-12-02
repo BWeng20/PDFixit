@@ -1,8 +1,12 @@
 package com.bw.pdfixit.template;
 
+import com.bw.pdfixit.template.model.Crop;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Layout;
+
 /**
- * How much a picture of the layout takes in an invoice, see {@link Element#dpi}. An SVG has units instead of pixels,
- * they only tell its aspect ratio.
+ * How much a picture of the layout takes in an invoice, see {@link Element#dpi}. A vector picture (an imported SVG) has
+ * units instead of pixels, they only tell its aspect ratio; its bytes are those of its PDF in the layout.
  *
  * @param name           The name in {@link Layout#images}.
  * @param crop           What is cut off, null for nothing. The sizes are those of the rest.

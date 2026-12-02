@@ -1,9 +1,9 @@
 package com.bw.pdfixit.ui.invoice;
 
-import com.bw.pdfixit.template.Element;
-import com.bw.pdfixit.template.Layout;
-import com.bw.pdfixit.template.Rect;
-import com.bw.pdfixit.template.Region;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;

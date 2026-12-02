@@ -1,68 +1,67 @@
 package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.PdfStandardProfile;
+import com.bw.pdfixit.template.model.Layout;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * The answer to the continuation query is applied to the layout and remembered for the template.
+ * The answer to the continuation query is applied to the layout and remembered in the template file.
  */
 class ContinuationChoiceTest {
 
     @TempDir
     Path tmp;
 
-    private Path template() throws Exception {
-        Path file = tmp.resolve("Brief.pdf");
-        Files.write(file, TestTemplates.onePageLetterhead());
-        return file;
-    }
-
     @Test
     void test_apply() throws Exception {
-        Path template = template();
+        byte[] letterhead = TestTemplates.onePageLetterhead();
         Layout l = Layout.din5008(Layout.Form.B);
-        ContinuationChoice.apply(l, Layout.Continuation.PAGE1, null, template);
+        ContinuationChoice.apply(l, Layout.Continuation.PAGE1, null, letterhead);
         Assertions.assertEquals(Layout.Continuation.PAGE1, l.continuation);
-        Assertions.assertNull(l.continuationFile);
+        Assertions.assertNull(l.continuationPdf);
 
-        Path other = tmp.resolve("other.pdf");
-        ContinuationChoice.apply(l, Layout.Continuation.PDF, other, template);
+        ContinuationChoice.apply(l, Layout.Continuation.PDF, TestTemplates.continuationPdf(), letterhead);
         Assertions.assertEquals(Layout.Continuation.PDF, l.continuation);
-        Assertions.assertEquals(other.toAbsolutePath().normalize(), l.continuationFile);
+        // Only its first page is kept.
+        try (PDDocument doc = Loader.loadPDF(l.continuationPdf)) {
+            Assertions.assertEquals(1, doc.getNumberOfPages());
+        }
 
-        // Another choice drops the file.
-        ContinuationChoice.apply(l, Layout.Continuation.BLANK, null, template);
-        Assertions.assertNull(l.continuationFile);
+        // Another choice drops the page.
+        ContinuationChoice.apply(l, Layout.Continuation.BLANK, null, letterhead);
+        Assertions.assertNull(l.continuationPdf);
         Assertions.assertThrows(IllegalArgumentException.class,
-                () -> ContinuationChoice.apply(l, Layout.Continuation.PDF, null, template));
+                () -> ContinuationChoice.apply(l, Layout.Continuation.PDF, null, letterhead));
+        Assertions.assertThrows(java.io.IOException.class,
+                () -> ContinuationChoice.apply(l, Layout.Continuation.PDF, new byte[]{1, 2, 3}, letterhead));
     }
 
+    /**
+     * The page of the following pages is in the template file: the PDF it came from isn't needed any more.
+     */
     @Test
-    void test_rememberedInTheLayoutFile() throws Exception {
-        Path template = template();
+    void test_rememberedInTheTemplate() throws Exception {
+        Path file = tmp.resolve("Brief - Vorlage.pdf");
+        byte[] letterhead = TestTemplates.onePageLetterhead();
         Layout l = Layout.din5008(Layout.Form.B);
-        Path written = ContinuationChoice.applyAndRemember(l, Layout.Continuation.BLANK, null, template);
-        Assertions.assertTrue(Files.isRegularFile(written));
-        LayoutFiles.Found found = LayoutFiles.find(template);
-        Assertions.assertEquals(written, found.file());
-        Assertions.assertEquals(Layout.Continuation.BLANK, found.layout().continuation);
-    }
+        ContinuationChoice.applyAndRemember(l, Layout.Continuation.PDF, TestTemplates.continuationPdf(), letterhead,
+                file, null);
+        TemplateFile.Template read = TemplateFile.read(file, null);
+        Assertions.assertEquals(Layout.Continuation.PDF, read.layout().continuation);
+        Assertions.assertArrayEquals(l.continuationPdf, read.layout().continuationPdf);
+        TemplateEngine.Result r = TemplateEngineTest.render(read.letterhead(), read.layout(),
+                TemplateEngineTest.content(40), PdfStandardProfile.PDFA_3U);
+        TemplateEngineTest.assertNoProblems(r);
+        Assertions.assertTrue(r.pageCount() > 1);
 
-    @Test
-    void test_rememberedPdfIsFound() throws Exception {
-        Path template = template();
-        Path other = tmp.resolve("Folgeseite.pdf");
-        Files.write(other, TestTemplates.continuationPdf());
-        Layout l = Layout.din5008(Layout.Form.B);
-        ContinuationChoice.applyAndRemember(l, Layout.Continuation.PDF, other, template);
-        Layout read = LayoutFiles.find(template).layout();
-        Assertions.assertEquals(Layout.Continuation.PDF, read.continuation);
-        Assertions.assertEquals(other.toAbsolutePath().normalize(), read.continuationFile.toAbsolutePath().normalize());
+        ContinuationChoice.applyAndRemember(l, Layout.Continuation.BLANK, null, letterhead, file, "geheim");
+        Assertions.assertEquals(Layout.Continuation.BLANK, TemplateFile.read(file, "geheim").layout().continuation);
     }
 
     @Test
@@ -71,7 +70,7 @@ class ContinuationChoiceTest {
         Layout l = TemplateEngineTest.layout();
         Assertions.assertTrue(TemplateEngineTest.render(onePage, l, TemplateEngineTest.content(40),
                 PdfStandardProfile.PDFA_3U).choiceNeeded());
-        ContinuationChoice.apply(l, Layout.Continuation.PAGE1, null, template());
+        ContinuationChoice.apply(l, Layout.Continuation.PAGE1, null, onePage);
         TemplateEngine.Result r = TemplateEngineTest.render(onePage, l, TemplateEngineTest.content(40),
                 PdfStandardProfile.PDFA_3U);
         TemplateEngineTest.assertNoProblems(r);

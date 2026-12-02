@@ -2,8 +2,8 @@ package com.bw.pdfixit.ui.template;
 
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.template.PageFit;
-import com.bw.pdfixit.template.PageSize;
-import com.bw.pdfixit.template.Position;
+import com.bw.pdfixit.template.model.PageSize;
+import com.bw.pdfixit.template.model.Position;
 
 import javax.swing.Box;
 import javax.swing.BoxLayout;

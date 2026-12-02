@@ -1,14 +1,14 @@
 = PDFixit – PDFs & E-Invoices
-ifndef::backend-pdf[]
 :toc: macro
 :toclevels: 2
 :toc-title: Contents
-endif::[]
 
 Apache PDFBox based tool to modify PDFs without paying any money.
 
-ifdef::backend-pdf[(Deutsche Version: link:manual_de.pdf[manual_de.pdf])]
-ifndef::backend-pdf[(Deutsche Version: link:README.de.adoc[README.de.adoc])]
+ifdef::manual[(Deutsche Version: link:manual_de.html[Handbuch])]
+ifndef::manual[(Deutsche Version: link:README.de.adoc[README.de.adoc])]
+
+Project page with downloads and questions: https://github.com/BWeng20/PDFixit[github.com/BWeng20/PDFixit]
 
 This project began when I needed to protect a scanned PDF for an email, but the HP Scanner software couldn’t handle it. My old Brother scanner had this feature - plus other useful tools - and (by the way) worked without requiring any registration. +
 Rather than paying for Adobe or other commercial solutions, I turned to the PDFBox documentation.  +
@@ -17,11 +17,9 @@ I had used PDFBox in previous commercial projects, though I’d never dealt with
 Thirty minutes later, the first version was up and running, and I sent the email. +
 The following days were spent adding fancy features to the UI and the build system - just for fun.
 
-ifndef::backend-pdf[]
+ifndef::manual[]
 toc::[]
 endif::[]
-
-ifdef::backend-pdf[<<<]
 
 == Features
 
@@ -84,8 +82,6 @@ Some PDF tools seems to split images into fragments - this tool can provide a me
 
 This effectively removes any hidden objects if you e.g. tried to redact documents but hidden text- or image-objects are still in the document. +
 
-ifdef::backend-pdf[<<<]
-
 === Redact Text and Areas
 
 Permanently removes text or rectangular areas. +
@@ -106,8 +102,6 @@ Redaction only cleans the *content of the pages*. The following is *not* removed
 Text search only finds real text, not text inside images (e.g. scanned pages). Mark such areas by hand.
 ====
 
-ifdef::backend-pdf[<<<]
-
 === E-Invoices (ZUGFeRD / Factur-X)
 Reads, creates and edits e-invoices: a PDF that carries the invoice data as an attached XML file. For invoices that consist of an XML file only (XRechnung), please use an XML tool.
 
@@ -124,24 +118,26 @@ ZUGFeRD is the format for hybrid e-invoices of the Forum elektronische Rechnung 
 * Redaction doesn't touch the invoice data, so confidential data may remain in it. The program asks what to do.
 * A document with an invoice must not be encrypted, otherwise it is no valid e-invoice any more.
 
-ifdef::backend-pdf[<<<]
-
 [[wizards]]
 === Wizards
-A wizard leads through a task from its goal. Wizards are started from the menu *Wizards*, or from the cards of the start page, which is shown while no document is open. The menu also holds *Edit Template Layout...* and the submenu *Recent templates* (the last five templates whose layout was edited or used).
+A wizard leads through a task from its goal. Wizards are started from the menu *Wizards*, or from the cards of the start page, which is shown while no document is open. The menu also holds *New Template...*, *Edit Template...* and the submenu *Recent templates* (the last five templates that were edited or used).
 
 *E-Invoice wizard:* creates an e-invoice on your letterhead, or attaches one to an existing PDF. Every step shows what is missing; *Next* is available when nothing is missing, and the help button of the dialog explains the steps.
 
-. *Goal:* a new invoice on a letterhead template, a new invoice on a generated empty page, an invoice added to an existing PDF (its pages stay as they are), or a start from an invoice XML file. Document type and profile are chosen here, see <<profiles,Profiles and Versions>>.
+. *Data and Pages:* two questions on one page, every combination is possible. *Invoice data:* enter them new or start with an invoice XML file; document type and profile are chosen here, see <<profiles,Profiles and Versions>>. *Pages:* without letterhead on an empty page with the choice of the paper (see below), on a template from the list (the ones used last and those in the folder of the templates), with the folder button next to it, or one made with *New Template...*, or attached to an existing PDF (its pages stay as they are). The choice of the pages is remembered for the next invoice. If a chosen PDF is no template (it has no layout), the wizard tells you so and attaches the invoice to this PDF.
 . *Seller*, *Buyer*, *Items* and *Payment:* the invoice data, with the same fields and presets as the Invoice tab. The seller is remembered for the next invoice.
-. *Template:* the letterhead (see below), a dropdown with the last five templates, a preview with the regions of the layout, a check of the template, and *Edit layout...*. With the generated empty page you choose its size instead: A3, A4, A5, Letter or Legal, in portrait or landscape orientation. It is the <<paper-size,paper size>> of its layout. The choice is saved in the layout at once, and all elements are taken along; on A5 the text and the table columns get smaller (80 %). A landscape page is less high, so an invoice needs a second page sooner. The name of the seller is printed at the top, contact and tax numbers in the footer, and following pages are empty, too. The page and its layout are stored as `blank.pdf` and `blank.json` in the folder `.pdfixit/templates` of your user folder. The layout can be edited and is used again for the next invoice; if you delete its `.json` file, the original layout is created again. *Reset to preset* in the layout editor offers the original layout of the size, too.
+. *Template:* the chosen <<templates,template>> (see below) as a preview with the regions of the layout, a check of the template, *Other Template...* and *Edit layout...*. If the invoice is attached to an existing PDF, the step is left out. Without letterhead you choose the paper in the first step: A3, A4, A5, Letter or Legal, in portrait or landscape orientation. It is the <<paper-size,paper size>> of its layout. The choice is saved in the layout at once, and all elements are taken along; on A5 the text and the table columns get smaller (80 %). A landscape page is less high, so an invoice needs a second page sooner. The name of the seller is printed at the top, contact and tax numbers in the footer, and following pages are empty, too. The page and its layout are stored as the template `blank.pdf` in the folder `.pdfixit/templates` of your user folder. The layout can be edited and is used again for the next invoice; if you delete the file, the original layout is created again. *Reset to preset* in the layout editor offers the original layout of the size, too.
 . *Review:* the invoice is generated and checked (EN 16931 and PDF/A-3) while you look at the pages. Problems are listed with a link to the step, or to the layout editor, that fixes them. The *PDF/A level* and the *language of the invoice* are chosen here and remembered. *Finish* opens the invoice as the current document; it is not saved before you use *Write to File*.
 
-*Templates and layouts:* The template is a plain letterhead PDF from any program (Word, LibreOffice, a print shop, even a scan), without placeholders or marks. The program never changes it: the invoice is written on top of the pages. Where the text goes is stored in a *layout file*, a small `.json` file with the name of the template beside the PDF (`letter.pdf` has `letter.json`). If the folder of the PDF is not writable, or a `.json` file of that name belongs to something else, the layout is stored in the folder `.pdfixit/layouts` of your user folder instead. Without any layout file the positions of DIN 5008 (form B) are used. The layout holds:
+[[templates]]*Templates and layouts:* A *template* is one PDF file: the pages of a letterhead and, as an embedded file, the *layout*, which says where the text goes. Every PDF viewer shows it as the letterhead, with a big diagonal "Template" on page 1; the program removes both before it uses the pages, they never get into an invoice. *Wizards > New Template...* starts with a letterhead PDF from any program (Word, LibreOffice, a print shop, even a scan, without placeholders or marks) or with an empty page, with the positions of DIN 5008 (form B). The PDF of the letterhead is never changed: the template is a new file. When it is saved first, the editor offers the folder `Templates` in the folder `PDFixit` of your documents. If you choose a PDF that is no template yet, the program offers to make one of it. If another program changes the template, the embedded layout may get lost.
+
+*Password:* *Password...* in the layout editor encrypts the template (AES-256), also the pictures in it. If it contains a signature, it should have a password; the editor reminds you if there are pictures. The program asks for it when the template is opened and keeps it only until it is closed; a forgotten password can't be recovered. The invoices made from it never have a password.
+
+The layout holds:
 
 * the regions of the fields (number, dates, seller, buyer, return address, page number, ...) and the *body*, where the items, the totals, the payment terms and the bank details flow from page to page;
 * the *labels*, which the program prints in front of the values (in German or English, as chosen for the invoice). Each label can be moved or deleted, because a letterhead may print them already;
-* a *closing text* and a *signature picture*, which move with the body. The picture is stored inside the layout file, so everyone who gets the file can see it;
+* a *closing text* and a *signature picture*, which move with the body. The picture is stored inside the template, so everyone who gets the file can see it, unless it has a password;
 * a *payment QR code* ("GiroCode"), at a fixed place or in the body. Banking apps fill a transfer with it: the recipient, the IBAN, the amount due and the payment reference (BT-83, in the step or tab *Payment*), the text template of the seller if it is empty (see <<text-templates,Text templates>>), or the invoice number if there is none, either. A valid creditor reference ("RF...") is passed on as such. The code follows the guideline link:https://www.europeanpaymentscouncil.eu/sites/default/files/kb/file/2024-03/EPC069-12%20v3.1%20Quick%20Response%20Code%20-%20Guidelines%20to%20Enable%20the%20Data%20Capture%20for%20the%20Initiation%20of%20an%20SCT.pdf[EPC069-12, version 3.1] of the European Payments Council. It needs an amount in euro from 0.01 to 999999999.99, a valid IBAN, and a BIC if the account is outside the European Economic Area. Otherwise, and for credit notes, other ways to pay (e.g. direct debit) and the profile MINIMUM, no code is printed and the reason is shown. Texts that are too long are an error, they are never cut off. The same data must also be printed as text, so that the payer can check it. The finished invoice is searched for the code, and a warning is shown if it can't be read or if there is another payment code with other data. Scan a printed invoice before you use a layout;
 * the source of the *following pages*: page 2 of the template (used automatically if the template has two pages), page 1 again, the first page of another PDF, or an empty page. If a long invoice needs a second page and the template has only one, the wizard asks and remembers the answer in the layout.
 
@@ -158,27 +154,14 @@ A value that does not fit its region is an error and is never cut off: enlarge t
 Print with the actual size (100 %). Window envelopes and the fold marks are for A4 in portrait orientation.
 
 [[svg]]
-*SVG pictures:* The pictures of a layout can be PNG, JPEG or SVG. An SVG is read with jSVG and written to the invoice as PDF paths: it is sharp at any size and has no resolution. The visible drawing is used, without empty margins. What is cropped is not in the invoice, as with other pictures.
+*SVG pictures:* *Add > Import SVG...* (or *Replace by SVG...* in the properties of a picture) converts an SVG or SVGZ to PDF paths: the picture is sharp at any size and has no resolution. The visible drawing is used, without empty margins.
 
-What logos usually need is supported. Everything that would be drawn wrong otherwise *is refused by the editor when you choose the file, with the reason*. An SVG that is already in a layout file is checked in the same way each time it is used.
+The import shows two views side by side: on the left what jSVG draws, on the right the PDF as it goes into the invoice, drawn by PDFBox. Both are zoomed and moved together (Ctrl+wheel, right mouse button or Space and dragging). The red frame on the left is the part that goes into the PDF, at first tight around what is visible in the SVG. Drag its edges or corners to make it smaller or bigger: bigger gives the picture a transparent margin, and also brings back what sticks out of the area of the SVG and is cut off there (for example the descender of a "g"); that part is drawn pale. Two buttons set the frame tight around the content or to the area of the SVG. After each change the PDF is made again. If the PDF is right, *Apply* stores it in the layout. *The SVG is not checked*: you decide by the two views.
 
-[cols="1,2"]
-|===
-|Supported
-|Paths, rectangles, circles, ellipses, lines and polygons; lines with width, caps, joins and dashes; groups and transformations; opacity, also of groups; linear and radial gradients, also transparent ones; clip paths (`clipPath`) with one shape; `use` and `symbol` (without `viewBox`); `currentColor`; colors as a name, `#rgb`, `#rrggbb` or `rgb()`; CSS with simple selectors (element, `.class`, `#id`)
-|*Filters*
-|Not supported, e.g. shadow and blur. jSVG knows only a few filters (offset, blur, merge), and only as an experiment and in pixels. Remove them in your drawing program.
-|*Text*
-|It is converted to paths automatically, so it can't be searched as text in the invoice. Supported are the font, its size and weight, italic, the anchor, the baseline (`dominant-baseline`), the space between letters and words, underline and line-through, `tspan` with its own positions, and text on a path (`textPath`). *Inter* (also Light and SemiBold), *JetBrains Mono*, *Roboto* (also Light and Medium), *Roboto Mono*, *Arimo*, *Tinos* and *Cousine* are bundled and look the same on each computer; `sans-serif` is Arimo, `serif` is Tinos and `monospace` is Cousine. Other fonts must be installed on each computer that generates the invoice. If Arial, Helvetica, Times New Roman or Courier New is missing, the bundled font with the same widths is used. If another one is missing, Arimo is used, and the check of the invoice tells you about it. To make the logo look the same everywhere with such a font, convert the text to paths in your drawing program (in Inkscape *Path > Object to Path*). Vertical text, `direction: rtl`, small caps, `text-transform`, `baseline-shift`, `rotate`, `textLength`, overline, text before or after a `textPath`, and fonts in the SVG (`@font-face`) are not supported.
-|Not supported
-|Masks, patterns, markers (e.g. arrow heads), embedded and linked pictures, blend modes (`mix-blend-mode`), repeated and reflected gradients, `visibility: hidden`, clip paths with groups, several shapes, a transformation, `clipPathUnits="objectBoundingBox"` or the rule `evenodd`, nested `svg` elements, `switch`, units other than `px` inside the drawing, percentages for shapes, colors with an opacity (`rgba()`, `#rrggbbaa`), `hsl()`, and CSS with other selectors, `@` rules or `!important`
-|Refused
-|Scripts, animations, and references to other files or addresses. Nothing is ever loaded.
-|Limits
-|2 MB, 10,000 drawn elements (copies made by `use` count, too), 60 levels, 200,000 path segments, 5,000 dashes of a line. A path that is cut by cropping can have 5,000 segments.
-|===
-
-Titles, metadata, elements that are not displayed (`display: none`) and unused definitions are left out. Gradients are calculated with the values of sRGB, as in the SVG standard. Older versions of PDFixit can't open a layout with an SVG.
+* *Only the PDF is stored* in the layout (as a picture with the format `pdf`), not the SVG. To change the picture, import the SVG again.
+* Each step, reading and drawing with jSVG and converting to PDF paths, may take 2 seconds. An SVG that takes longer is suspicious and is not imported. Nothing is ever loaded from other files or addresses.
+* The PDF has what jSVG draws: shapes, lines (written as their outlines), gradients, opacity and clip paths. Text becomes paths. *Filters* (e.g. shadow or blur) are only drawn by jSVG, the PDF has the shapes without them.
+* *Crop* hides the rest of a vector picture in the invoice; unlike a PNG or JPEG, the rest is still in the invoice file.
 
 [[text-templates]]
 *Text templates:* Texts can contain fields of the invoice. *Insert field* offers them, with examples of the formats.
@@ -193,7 +176,7 @@ An unknown field, an impossible format or a missing bracket is an error, so a mi
 * In the *layout*, for texts and the texts of labels, if *Fill in fields* is switched on there. Dates and amounts are in the printed language. Texts of older layouts are not changed.
 * In the *invoice parties*, as text templates of a seller for the payment reference (BT-83), the payment terms (BT-20) and the note (BT-22). They are used if the text of the invoice is empty; the field shows the result in gray, and it follows later changes of the invoice. The result is written to the XML, printed and used in the payment QR code. It doesn't depend on the printed language: without a format dates are like 2026-02-28 and the amount due like 931.15 EUR. The names of months are in the language of the program. What is typed into the invoice is never a template, and an invoice that was read is not changed by templates unless you choose a seller preset for it (then they are used for all its empty texts) or empty a text yourself (then the template of the seller preset that fits is used for this text). Updating a seller preset from an invoice keeps its templates.
 
-*Layout editor:* *Wizards > Edit Template Layout...* (or *Edit layout...* in the template step) shows the pages of the template with the regions drawn on them. Regions are moved and resized with the mouse. Several regions are selected with Ctrl+click or by dragging a frame around them from a free place of the page, and are moved together. Regions snap to the edges and centers of other regions and to *guides*, which are dragged from the rulers at the edges of the page (and off the page to remove them); hold Ctrl while dragging to place something freely. Guides are saved in the layout file and never printed. The page is zoomed (buttons, or Ctrl and the mouse wheel) and moved (arrow keys, or dragging with the right mouse button or with Space held) like in the redaction dialog. The list of elements holds the fields of the body in their order, and a panel sets font size, alignment, labels and the following pages. A field can be printed several times, for instance a VAT ID: *Add* offers it once more with a region of its own. In the body each field can be only once, so the items and the totals are printed only once. *Own space before* in the properties of an element of the body sets its space to the element before (otherwise 3 mm, none between consecutive single-line fields; never at the top of a page). The properties of a picture set its rotation and its opacity, and *Crop...* chooses the part that is printed: the rest is not in the invoice, but the layout file keeps the whole picture. *Resolution* makes the invoice smaller (not for <<svg,SVG pictures>>, they have none): a picture with more pixels than its printed size needs is reduced to 300, 200, 150 or 100 dpi (the default is the original). The editor shows how much it takes before and after. It is only reduced if it gets smaller, and the layout file keeps the original. If several elements show the same picture, the one that needs most pixels decides. A picture with a fixed place always fits its region, also rotated. *Sample data* fills the page with a made-up invoice, so you see the effect while you work; warnings tell if a region contains text of the template, leaves the page or is too small. *Reset to preset* replaces all elements by a preset: DIN 5008 form A or B for a letterhead, or *Modern invoice* for a page without a letterhead. These presets are for A4. The modern invoice also prints the sender, the bank account and the tax numbers. The properties of the items set the widths of the table lines (0 for no line), the background colors of the header and the items (also for every second item only), and how far both go beyond the text; the properties of the totals set the line above the total amount. The font, the following pages and the guides are kept. *Fold marks* prints lines at the left edge of page 1 where the letter is folded (DIN 5008 for A4: form A at 87 and 192 mm, form B at 105 and 210 mm from the top). Their length is set in mm from the edge of the page; most printers leave out the first 4 to 5 mm. Resetting to a preset of DIN 5008 changes fold marks that are switched on to its form. *Save* tells where the layout file was written.
+*Layout editor:* *Wizards > New Template...* or *Edit Template...* (or *Edit layout...* in the template step) shows the pages of the template with the regions drawn on them. Regions are moved and resized with the mouse. Several regions are selected with Ctrl+click or by dragging a frame around them from a free place of the page, and are moved together. *Group* keeps them together: dragging one of them later moves the whole group (*Ungroup* in the properties separates them). Regions snap to the edges and centers of other regions and to *guides*, which are dragged from the rulers at the edges of the page (and off the page to remove them); hold Ctrl while dragging to place something freely. Guides are saved in the template and never printed. The page is zoomed (buttons, or Ctrl and the mouse wheel) and moved (arrow keys, or dragging with the right mouse button or with Space held) like in the redaction dialog. The list of elements holds the fields of the body in their order, and a panel sets font size, alignment, labels and the following pages. A field can be printed several times, for instance a VAT ID: *Add* offers it once more with a region of its own. In the body each field can be only once, so the items and the totals are printed only once. Single-line fields with the label in front that stand one below the other with the same left edge (for instance IBAN and BIC) have their values aligned behind the widest label, as in a table; *Align values one below the other* in the settings switches this off. *Turn into a text element* in the label properties of a fixed field puts a text element with the label where it was and switches the label off; field and text form a group, and the fields of an aligned column are turned together. Then the label can be styled like any text. *Own space before* in the properties of an element of the body sets its space to the element before (otherwise 3 mm, none between consecutive single-line fields; never at the top of a page). The properties of a picture set its rotation and its opacity, and *Crop...* chooses the part that is printed, the template keeps the whole picture. Of a PNG or JPEG the rest is not in the invoice; of a <<svg,vector picture>> it is only hidden. *Resolution* makes the invoice smaller (not for <<svg,imported SVGs>>, they have none): a picture with more pixels than its printed size needs is reduced to 300, 200, 150 or 100 dpi (the default is the original). The editor shows how much it takes before and after. It is only reduced if it gets smaller, and the template keeps the original. If several elements show the same picture, the one that needs most pixels decides. A picture with a fixed place always fits its region, also rotated. *Sample data* fills the page with a made-up invoice, so you see the effect while you work; warnings tell if a region contains text of the template, leaves the page or is too small. *Reset to preset* replaces all elements by a preset: DIN 5008 form A or B for a letterhead, or *Modern invoice* for a page without a letterhead. These presets are for A4. The modern invoice also prints the sender, the bank account and the tax numbers. The properties of the items set the widths of the table lines (0 for no line), the background colors of the header and the items (also for every second item only), and how far both go beyond the text; the properties of the totals set the line above the total amount. The font, the following pages and the guides are kept. *Fold marks* prints lines at the left edge of page 1 where the letter is folded (DIN 5008 for A4: form A at 87 and 192 mm, form B at 105 and 210 mm from the top). Their length is set in mm from the edge of the page; most printers leave out the first 4 to 5 mm. Resetting to a preset of DIN 5008 changes fold marks that are switched on to its form. *Save* writes the template; for a new one it asks where. *Save As...* writes it under another name, offering the folder `Templates` in `Documents/PDFixit` (it is created when a template is chosen or saved for the first time); then the editor edits the new file, and in the wizard the invoice uses it. The editor stays open; *Close* ends it and asks if there are changes that are not saved.
 
 *PDF/A level:* A generated invoice is PDF/A-3. The level is *u* (default: text can be extracted), *b* (basic) or *a* (with a formal structure, see <<tagging,Level a>>). It is chosen in the review step and remembered, and `--pdfaLevel` sets it on the command line. The generated invoice has no logical structure of its own (no support for screen readers); the tags of the template are removed.
 
@@ -220,8 +203,6 @@ The profile (BT-24) decides which data an invoice carries. The editor offers all
 * The invoice is checked with Mustang 2.26.0 (August 2026). It contains the Schematron rules of Factur-X 1.09.2 for all five Factur-X profiles and the rules of XRechnung 3.x. A new version of the specification usually needs a new version of Mustang, see <<dependencies,Appendix: Dependencies>>.
 * Invoices with the guideline ID of another version (e.g. `urn:zugferd.de:2p0:basic`) are read. The profile is shown by its name if it is known, otherwise as "Other: <id>".
 * Not supported yet: XRechnung 4.0 (a pre-release exists since September 2026, the final version is expected for spring 2027, XRechnung 3.0 stays valid until at least 31 July 2027) and the gross invoice feature that is planned for the next release of ZUGFeRD.
-
-ifdef::backend-pdf[<<<]
 
 [[pdf-standards]]
 === PDF Standards
@@ -317,8 +298,6 @@ java -cp "$(printf %s: lib/*.jar)" com.bw.pdfixit.Main -h
 
 Add `--debug` to see debug output and stack traces. It also works together with file names to start the UI in debug mode (for the UI or the exe you can also set the system property `pdfixit.debug=true`).
 
-ifdef::backend-pdf[<<<]
-
 == Command Line Options
 
 The options of the command line, by task. How to start the tool from the command line is explained in <<cli,Command Line Interface (CLI)>>. Options with a value are written like `--option <value>`; file names with spaces and passwords with special characters must be put in quotation marks. Every option has a short form, which can be used instead (e.g. `-s` for `--split`).
@@ -347,7 +326,7 @@ The options of the command line, by task. How to start the tool from the command
 
 |`--originalpassword <password>`
 |`-pw`
-|The password to open the given file, if it is protected.
+|The password to open the given file, if it is protected. With `--generateInvoice` the password of the template.
 
 |`--userpassword <password>`
 |`-upw`
@@ -429,19 +408,15 @@ The options of the command line, by task. How to start the tool from the command
 
 |`--generateInvoice <xml file>`
 |`-gi`
-|Prints the invoice XML (CII, ZUGFeRD / Factur-X / XRechnung) on the letterhead given by `--template`, attaches the XML and writes the result to `--out`. The result is checked (PDF/A-3 and EN 16931) and is only written if it is valid.
+|Prints the invoice XML (CII, ZUGFeRD / Factur-X / XRechnung) on the template given by `--template`, attaches the XML and writes the result to `--out`. The result is checked (PDF/A-3 and EN 16931) and is only written if it is valid.
 
 |`--template <pdf file>`
 |`-tp`
-|The letterhead PDF. It is never changed.
-
-|`--layout <json file>`
-|`-ly`
-|A layout file instead of the one found for the template (beside the PDF, then in `.pdfixit/layouts`). Without any layout file the DIN 5008 positions are used.
+|The <<templates,template>>: letterhead and layout in one PDF file, made in the layout editor. It is never changed. If it has a password, give it with `--originalpassword`.
 
 |`--continuation <template\|page1\|blank\|pdf file>`
 |`-co`
-|The source of the following pages of a long invoice, if the layout names none: page 2 of the template, page 1 again, empty pages, or the first page of a PDF. The layout file is not changed. The program never asks: a long invoice on a one-page template without this option is an error (exit code 20).
+|The source of the following pages of a long invoice, if the layout names none: page 2 of the template, page 1 again, empty pages, or the first page of a PDF. The template is not changed. The program never asks: a long invoice on a one-page template without this option is an error (exit code 20).
 
 |`--pdfaLevel <a\|b\|u>`
 |`-pl`
@@ -480,12 +455,10 @@ The options of the command line, by task. How to start the tool from the command
 * Split a file into files of 10 pages: `--out part.pdf --split 10 big.pdf`
 * Black out an area on page 1: `--out redacted.pdf --redactArea 1:50,100,200,20 in.pdf`
 * Attach an invoice: `--out invoice.pdf --attachInvoice invoice.xml in.pdf`
-* Print an invoice on a letterhead: `--out invoice.pdf --generateInvoice invoice.xml --template letterhead.pdf --pdfaLevel u --language en`
-* The same, with the following pages taken from page 1 of the letterhead: `--out invoice.pdf --generateInvoice invoice.xml --template letterhead.pdf --continuation page1`
+* Print an invoice on a letterhead: `--out invoice.pdf --generateInvoice invoice.xml --template "letterhead - Template.pdf" --pdfaLevel u --language en`
+* The same, with the following pages taken from page 1 of the letterhead: `--out invoice.pdf --generateInvoice invoice.xml --template "letterhead - Template.pdf" --continuation page1`
 
 *Not available on the command line:* converting to a PDF standard (only checking), replacing or merging fonts, creating the invoice data (a finished XML file is needed; the editor and the wizard create it), editing the layout (the layout editor), switching compression, rotating or removing pages.
-
-ifdef::backend-pdf[<<<]
 
 === Exit Codes
 
@@ -503,7 +476,7 @@ ifdef::backend-pdf[<<<]
 |7  |`--validateInvoice` or `--validatePdfa` combined with `--split`.
 |8  |`--extractInvoice` given, but the document contains no invoice.
 |9  |Redaction requested for a document with an invoice, but no `--removeInvoice` given.
-|10 |The invoice XML (`--attachInvoice`, `--generateInvoice`), the template, the layout, a continuation PDF or the certificate (`--certificate`) doesn't exist.
+|10 |The invoice XML (`--attachInvoice`, `--generateInvoice`), the template, a continuation PDF or the certificate (`--certificate`) doesn't exist.
 |11 |The validation of the result failed to run.
 |12 |The result is no valid invoice (`--validateInvoice`, or the generated invoice).
 |13 |The attached invoice would not be a conform PDF/A-3 / EN 16931 document. The document is not changed.
@@ -512,14 +485,12 @@ ifdef::backend-pdf[<<<]
 |16 |`--extractXmp` given, but the document contains no XMP metadata.
 |17 |Invalid arguments of `--generateInvoice`: no `--template`, a template option without `--generateInvoice`, an unknown value for `--pdfaLevel`, `--language` or `--continuation`, or a combination with input files or other options.
 |18 |The invoice XML of `--generateInvoice` can't be read, or its data is incomplete. No output is written.
-|19 |The template, the layout or the engine reported errors (for example a layout of another template, or a value that does not fit its region). They are listed with element and page. No output is written.
+|19 |The template or the engine reported errors (for example a PDF without layout, a missing or wrong password, or a value that does not fit its region). They are listed with element and page. No output is written.
 |20 |The invoice needs more pages than the one-page template has and no `--continuation` is given.
 |===
 
 *Note:* The CLI currently supports only a subset of the tool's total functionality. +
 Feel free to ask in case you need special functionality.
-
-ifdef::backend-pdf[<<<]
 
 === Headless Environment Considerations
 
@@ -535,10 +506,10 @@ PDFBox internally uses some *Abstract Window Toolkit (AWT)* classes. These class
 
 == License
 
-ifdef::backend-pdf[]
+ifdef::manual[]
 This project is in the public domain (The Unlicense), see the file `LICENSE`.
 endif::[]
-ifndef::backend-pdf[]
+ifndef::manual[]
 This project is in the public domain (The Unlicense), see link:LICENSE[LICENSE].
 endif::[]
 
@@ -550,8 +521,6 @@ The business terms of the invoice editor (ids, names, occurrence, data types), t
 NOTE: This application contains an implementation of the semantic data model of EN 16931-1. The reproduction is with the permission of CEN and DIN as copyright owners. CEN and DIN bear no liability from the use of the content and implementation of this application and give no warranties expressed or implied for any purpose of such implementation. In case of doubt, the official text of the standard provided by DIN (https://www.dinmedia.de) applies.
 
 The code lists of the invoice editor (countries, currencies, units, payment means, ...) are those of EN 16931, taken from the listing of the European Commission: "Full listing of the code lists as used in EN16931", version 18.0, effective 2026-11-15 (https://ec.europa.eu/digital-building-blocks/sites/display/DIGITAL/Registry+of+supporting+artefacts+to+implement+EN16931[Registry of supporting artefacts to implement EN16931]). The codes and their names are maintained by ISO (ISO 3166-1 country codes, ISO 4217 currency codes, ISO/IEC 6523 identifier schemes), UN/ECE (UNTDID code lists, Recommendations No. 20 and 21 for units), IANA (MIME types) and the European Commission (EAS, VATEX).
-
-ifdef::backend-pdf[<<<]
 
 [[appendix-pdf-standards]]
 == Appendix: PDF Standards
@@ -621,9 +590,6 @@ A PDF standard is an agreement about what a PDF may contain, so that it behaves 
 
 If you are unsure, use *PDF/A-3b* for e-invoices and *PDF/A-2b* for plain archiving.
 
-
-ifdef::backend-pdf[<<<]
-
 [[dependencies]]
 == Appendix: Dependencies
 
@@ -663,11 +629,11 @@ The libraries and fonts the tool uses (versions are defined in `build.gradle`). 
 
 |https://www.formdev.com/flatlaf/[FlatLaf] (`flatlaf`, `flatlaf-fonts-inter`, `flatlaf-fonts-jetbrains-mono`, `flatlaf-fonts-roboto`, `flatlaf-fonts-roboto-mono`)
 |User interface
-|The modern Look-And-Feel, including the light and dark themes, and the fonts Inter, JetBrains Mono, Roboto and Roboto Mono, also for text in <<svg,SVG pictures>>.
+|The modern Look-And-Feel, including the light and dark themes, and the fonts Inter, JetBrains Mono, Roboto and Roboto Mono.
 
 |https://github.com/bweng20/jSVGIcon[jSVGIcon]
 |Icons, SVG pictures
-|Converts the SVG files of the icons (e.g. `calendar.svg`) to Swing icons that scale with the font size, and <<svg,SVG pictures>> of a layout to shapes.
+|Converts the SVG files of the icons (e.g. `calendar.svg`) to Swing icons that scale with the font size, and <<svg,imported SVGs>> to shapes, which are written as PDF paths.
 
 |https://github.com/zxing/zxing[ZXing] (`core`)
 |QR codes

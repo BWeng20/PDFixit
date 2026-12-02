@@ -13,6 +13,9 @@ import com.bw.pdfixit.invoice.InvoiceData;
 import com.bw.pdfixit.invoice.Party;
 import com.bw.pdfixit.invoice.PaymentCode;
 import com.bw.pdfixit.invoice.TextTemplate;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 

@@ -1,4 +1,4 @@
-package com.bw.pdfixit.template;
+package com.bw.pdfixit.template.model;
 
 /**
  * A guide line of the layout editor, the regions snap to it. It is stored in the layout and never printed.

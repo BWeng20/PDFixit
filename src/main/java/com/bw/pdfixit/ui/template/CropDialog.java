@@ -1,7 +1,7 @@
 package com.bw.pdfixit.ui.template;
 
 import com.bw.pdfixit.I18n;
-import com.bw.pdfixit.template.Crop;
+import com.bw.pdfixit.template.model.Crop;
 import com.bw.pdfixit.ui.AreaCanvas;
 import com.bw.pdfixit.ui.ViewArea;
 
@@ -13,7 +13,6 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
 import javax.swing.UIManager;
-import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.FlowLayout;
@@ -24,8 +23,6 @@ import java.awt.Window;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
-import java.awt.geom.Area;
-import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.List;
@@ -44,7 +41,6 @@ final class CropDialog extends JDialog {
      * A bigger picture is shown smaller, so dragging the frame stays fast.
      */
     private static final double MAX_SHOWN = 1600;
-    private static final Color OUTSIDE = new Color(0, 0, 0, 150);
 
     /**
      * The whole picture, in pixels.
@@ -54,42 +50,15 @@ final class CropDialog extends JDialog {
      * The part that is printed, in pixels.
      */
     private Rectangle2D frame;
-    private final CropCanvas canvas = new CropCanvas();
+    private final FrameCanvas canvas = new FrameCanvas();
     private boolean applied;
-
-    /**
-     * The picture with the frame. Its "points" are the pixels of the picture.
-     */
-    private final class CropCanvas extends AreaCanvas {
-        @Override
-        protected Point2D snapMove(Rectangle2D bounds, boolean free) {
-            return new Point2D.Double(
-                    Math.max(0, -bounds.getMinX()) - Math.max(0, bounds.getMaxX() - whole.width),
-                    Math.max(0, -bounds.getMinY()) - Math.max(0, bounds.getMaxY() - whole.height));
-        }
-
-        @Override
-        protected Point2D snapResize(int handle, Point2D p, boolean free) {
-            return new Point2D.Double(Math.max(0, Math.min(p.getX(), whole.width)),
-                    Math.max(0, Math.min(p.getY(), whole.height)));
-        }
-
-        @Override
-        protected void paintArea(Graphics2D g2, int index, ViewArea frame, boolean selected) {
-            Area outside = new Area(getPageBounds());
-            outside.subtract(new Area(frame.shape()));
-            g2.setColor(OUTSIDE);
-            g2.fill(outside);
-            g2.setColor(Color.RED);
-            g2.setStroke(new BasicStroke(1f));
-            g2.draw(frame.shape());
-        }
-    }
 
     private CropDialog(Window owner, BufferedImage picture, Crop crop) {
         super(owner, I18n.t("layoutEditor.crop.title"), ModalityType.APPLICATION_MODAL);
         whole = new Rectangle(picture.getWidth(), picture.getHeight());
         frame = crop == null ? whole : crop.area(whole.width, whole.height);
+
+        canvas.setLimit(whole);
 
         canvas.setRotationEnabled(false);
         double scale = Math.min(1, MAX_SHOWN / Math.max(whole.width, whole.height));

@@ -1,4 +1,4 @@
-package com.bw.pdfixit.template;
+package com.bw.pdfixit.template.model;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;

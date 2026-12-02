@@ -66,6 +66,8 @@ public final class TemplatePreparer {
             throw new IllegalArgumentException("Not a level of an invoice: " + level);
         PDDocument document = Loader.loadPDF(template);
         try {
+            // What a template file adds never gets into an invoice.
+            TemplateFile.strip(document);
             int templatePages = document.getNumberOfPages();
             if (continuationPdf != null)
                 document = withContinuationPage(document, continuationPdf);

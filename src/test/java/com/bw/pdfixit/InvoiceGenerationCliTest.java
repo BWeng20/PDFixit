@@ -3,7 +3,8 @@ package com.bw.pdfixit;
 import com.bw.pdfixit.invoice.EInvoice;
 import com.bw.pdfixit.invoice.InvoiceData;
 import com.bw.pdfixit.template.InvoiceRendererTest;
-import com.bw.pdfixit.template.Layout;
+import com.bw.pdfixit.template.TemplateFile;
+import com.bw.pdfixit.template.model.Layout;
 import com.bw.pdfixit.template.TestTemplates;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -47,12 +48,23 @@ class InvoiceGenerationCliTest {
         return write("invoice.xml", d.toXml());
     }
 
+    /**
+     * A template file of a letterhead.
+     *
+     * @param password Null for none.
+     */
+    private Path template(String name, byte[] letterhead, Layout layout, String password) throws Exception {
+        Path p = dir.resolve(name);
+        TemplateFile.write(p, letterhead, layout, password);
+        return p;
+    }
+
     private Path onePage() throws Exception {
-        return write("one.pdf", TestTemplates.onePageLetterhead());
+        return template("one.pdf", TestTemplates.onePageLetterhead(), Layout.din5008(Layout.Form.B), null);
     }
 
     private Path twoPage() throws Exception {
-        return write("two.pdf", TestTemplates.letterhead(false));
+        return template("two.pdf", TestTemplates.letterhead(false), Layout.din5008(Layout.Form.B), null);
     }
 
     private static String text(Path pdf) throws IOException {
@@ -81,6 +93,7 @@ class InvoiceGenerationCliTest {
     void test_generateIsValidEInvoice() throws Exception {
         Path out = dir.resolve("out.pdf");
         Path template = twoPage();
+        byte[] before = Files.readAllBytes(template);
         Assertions.assertEquals(0, run("--generateInvoice", invoice(2).toString(), "--template", template.toString(),
                 "--pdfaLevel", "u", "--language", "de", "--out", out.toString()));
         Assertions.assertEquals(PdfStandardProfile.PDFA_3U, level(out));
@@ -90,8 +103,16 @@ class InvoiceGenerationCliTest {
         }
         Assertions.assertTrue(text(out).contains("T-2024-17"));
         Assertions.assertTrue(text(out).contains("Rechnungsnummer"), text(out));
-        // The template is not changed, no layout file appears beside it.
-        Assertions.assertFalse(Files.exists(dir.resolve("two.json")));
+        // The template is not changed.
+        Assertions.assertArrayEquals(before, Files.readAllBytes(template));
+        // Nothing of the template file gets into the invoice: no layout, no watermark.
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            Assertions.assertFalse(new String(Files.readAllBytes(out), StandardCharsets.ISO_8859_1)
+                    .contains(TemplateFile.LAYOUT_FILE));
+            for (var page : doc.getPages())
+                for (var a : page.getAnnotations())
+                    Assertions.assertNotEquals("Watermark", a.getSubtype());
+        }
     }
 
     @Test
@@ -121,6 +142,7 @@ class InvoiceGenerationCliTest {
     void test_longInvoiceOnOnePageTemplateNeedsContinuation() throws Exception {
         Path xml = invoice(60);
         Path template = onePage();
+        byte[] before = Files.readAllBytes(template);
         Path out = dir.resolve("out.pdf");
         Assertions.assertEquals(20, run("--generateInvoice", xml.toString(), "--template", template.toString(),
                 "--language", "de", "--out", out.toString()));
@@ -132,8 +154,8 @@ class InvoiceGenerationCliTest {
             Assertions.assertTrue(pages(out) > 1, source);
             Assertions.assertTrue(valid(out), source);
         }
-        // The option does not create a layout file.
-        Assertions.assertFalse(Files.exists(dir.resolve("one.json")));
+        // The option does not change the template.
+        Assertions.assertArrayEquals(before, Files.readAllBytes(template));
     }
 
     @Test
@@ -156,55 +178,59 @@ class InvoiceGenerationCliTest {
     }
 
     @Test
-    void test_layoutBesideTemplateAndOptionLayout() throws Exception {
-        Path template = onePage();
+    void test_layoutInTheTemplate() throws Exception {
         Layout layout = Layout.din5008(Layout.Form.B);
         layout.continuation = Layout.Continuation.BLANK;
-        Path beside = dir.resolve("one.json");
-        Files.write(beside, layout.toJson(dir));
+        Path template = template("one.pdf", TestTemplates.onePageLetterhead(), layout, null);
         Path out = dir.resolve("out.pdf");
-        // Found beside the template: no option needed.
+        // The layout of the template names the source of the following pages: no option needed.
         Assertions.assertEquals(0, run("--generateInvoice", invoice(60).toString(), "--template", template.toString(),
                 "--pdfaLevel", "b", "--language", "de", "--out", out.toString()));
         Assertions.assertTrue(pages(out) > 1);
-
-        // --layout names another file; the JSON beside the template is foreign here and left alone.
-        Path other = dir.resolve("other-layout.json");
-        Layout withPage1 = Layout.din5008(Layout.Form.A);
-        withPage1.continuation = Layout.Continuation.PAGE1;
-        Files.write(other, withPage1.toJson(dir));
-        Files.write(beside, "{\"nothing\": \"to do with us\"}".getBytes(StandardCharsets.UTF_8));
+        // The option is ignored then.
         Assertions.assertEquals(0, run("--generateInvoice", invoice(60).toString(), "--template", template.toString(),
-                "--layout", other.toString(), "--pdfaLevel", "b", "--language", "de", "--out", out.toString()));
-        Assertions.assertTrue(pages(out) > 1);
-        Assertions.assertEquals("{\"nothing\": \"to do with us\"}", Files.readString(beside));
-
-        // The layout names its source already: the option is ignored.
-        Assertions.assertEquals(0, run("--generateInvoice", invoice(60).toString(), "--template", template.toString(),
-                "--layout", other.toString(), "--continuation", "blank", "--pdfaLevel", "b", "--language", "de",
-                "--out", out.toString()));
+                "--continuation", "page1", "--pdfaLevel", "b", "--language", "de", "--out", out.toString()));
     }
 
     @Test
-    void test_brokenLayoutIsAnError() throws Exception {
-        Path broken = write("broken.json", "{ not json".getBytes(StandardCharsets.UTF_8));
+    void test_pdfWithoutLayoutIsAnError() throws Exception {
+        Path plain = write("plain.pdf", TestTemplates.letterhead(false));
         Path out = dir.resolve("out.pdf");
-        Assertions.assertEquals(19, run("--generateInvoice", invoice(2).toString(), "--template", twoPage().toString(),
-                "--layout", broken.toString(), "--out", out.toString()));
+        Assertions.assertEquals(19, run("--generateInvoice", invoice(2).toString(), "--template", plain.toString(),
+                "--out", out.toString()));
         Assertions.assertFalse(Files.exists(out));
     }
 
     @Test
+    void test_templateWithPassword() throws Exception {
+        Path template = template("secret.pdf", TestTemplates.letterhead(false), Layout.din5008(Layout.Form.B),
+                "geheim");
+        Path out = dir.resolve("out.pdf");
+        Assertions.assertEquals(19, run("--generateInvoice", invoice(2).toString(), "--template", template.toString(),
+                "--out", out.toString()));
+        Assertions.assertEquals(19, run("--generateInvoice", invoice(2).toString(), "--template", template.toString(),
+                "--originalpassword", "falsch", "--out", out.toString()));
+        Assertions.assertFalse(Files.exists(out));
+        Assertions.assertEquals(0, run("--generateInvoice", invoice(2).toString(), "--template", template.toString(),
+                "--originalpassword", "geheim", "--pdfaLevel", "b", "--language", "de", "--out", out.toString()));
+        Assertions.assertTrue(valid(out));
+        // The invoice has no password.
+        try (PDDocument doc = Loader.loadPDF(out.toFile())) {
+            Assertions.assertFalse(doc.isEncrypted());
+        }
+    }
+
+    @Test
     void test_layoutOfAnotherTemplateIsAnError() throws Exception {
-        // The layout remembers a three-page template, the template has two pages.
+        // The layout remembers a three-page letterhead, the template has two pages.
         Layout layout = Layout.din5008(Layout.Form.B);
         layout.pageCount = 3;
         layout.pageWidth = 210.0;
         layout.pageHeight = 297.0;
-        Path file = write("l.json", layout.toJson(dir));
+        Path template = template("other.pdf", TestTemplates.letterhead(false), layout, null);
         Path out = dir.resolve("out.pdf");
-        Assertions.assertEquals(19, run("--generateInvoice", invoice(2).toString(), "--template", twoPage().toString(),
-                "--layout", file.toString(), "--out", out.toString()));
+        Assertions.assertEquals(19, run("--generateInvoice", invoice(2).toString(), "--template", template.toString(),
+                "--out", out.toString()));
         Assertions.assertFalse(Files.exists(out));
     }
 
@@ -233,8 +259,6 @@ class InvoiceGenerationCliTest {
                 template.toString(), "--out", out.toString()));
         Assertions.assertEquals(10, run("--generateInvoice", xml.toString(), "--template",
                 dir.resolve("gone.pdf").toString(), "--out", out.toString()));
-        Assertions.assertEquals(10, run("--generateInvoice", xml.toString(), "--template", template.toString(),
-                "--layout", dir.resolve("gone.json").toString(), "--out", out.toString()));
         // Input files and options of other commands.
         Assertions.assertEquals(17, run("--generateInvoice", xml.toString(), "--template", template.toString(),
                 "--out", out.toString(), template.toString()));

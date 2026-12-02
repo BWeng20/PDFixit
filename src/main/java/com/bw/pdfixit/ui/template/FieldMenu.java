@@ -2,7 +2,7 @@ package com.bw.pdfixit.ui.template;
 
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.invoice.TextTemplate;
-import com.bw.pdfixit.template.LayoutField;
+import com.bw.pdfixit.template.model.LayoutField;
 
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;

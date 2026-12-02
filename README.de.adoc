@@ -1,15 +1,15 @@
 = PDFixit – PDFs & E-Rechnungen
 :lang: de
-ifndef::backend-pdf[]
 :toc: macro
 :toclevels: 2
 :toc-title: Inhalt
-endif::[]
 
 Auf Apache PDFBox basierendes Werkzeug zum Bearbeiten von PDFs – ohne dafür Geld auszugeben.
 
-ifdef::backend-pdf[(English version: link:manual.pdf[manual.pdf])]
-ifndef::backend-pdf[(English version: link:README.adoc[README.adoc])]
+ifdef::manual[(English version: link:manual.html[Manual])]
+ifndef::manual[(English version: link:README.adoc[README.adoc])]
+
+Projektseite mit Downloads und Fragen: https://github.com/BWeng20/PDFixit[github.com/BWeng20/PDFixit]
 
 Das Projekt entstand, als ich ein gescanntes PDF für eine E-Mail schützen wollte, die HP-Scanner-Software das aber nicht konnte. Mein alter Brother-Scanner hatte diese Funktion – und weitere nützliche Werkzeuge – und funktionierte (nebenbei) ganz ohne Registrierung. +
 Statt Adobe oder andere kommerzielle Lösungen zu bezahlen, habe ich mich in die PDFBox-Dokumentation eingelesen. +
@@ -18,11 +18,9 @@ PDFBox hatte ich schon in kommerziellen Projekten verwendet, mit PDF-Schutz hatt
 Dreißig Minuten später lief die erste Version und die E-Mail war verschickt. +
 In den folgenden Tagen habe ich – nur zum Spaß – immer weitere Funktionen in die Oberfläche und das Build-System eingebaut.
 
-ifndef::backend-pdf[]
+ifndef::manual[]
 toc::[]
 endif::[]
-
-ifdef::backend-pdf[<<<]
 
 == Funktionen
 
@@ -84,8 +82,6 @@ Manche PDF-Werkzeuge zerlegen Bilder in Fragmente – dieses Werkzeug kann Ihnen
 
 Dadurch werden versteckte Objekte entfernt, z. B. wenn Sie versucht haben, ein Dokument zu schwärzen, aber versteckte Text- oder Bildobjekte noch im Dokument stecken. +
 
-ifdef::backend-pdf[<<<]
-
 === Text und Bereiche schwärzen
 
 Entfernt Text oder rechteckige Bereiche dauerhaft. +
@@ -105,8 +101,6 @@ Das Schwärzen bereinigt nur den *Inhalt der Seiten*. Folgendes wird *nicht* ent
 
 Die Textsuche findet nur echten Text, keinen Text in Bildern (z. B. gescannte Seiten). Solche Bereiche markieren Sie von Hand.
 ====
-
-ifdef::backend-pdf[<<<]
 
 === E-Rechnungen (ZUGFeRD / Factur-X)
 Liest, erstellt und bearbeitet E-Rechnungen: ein PDF, das die Rechnungsdaten als angehängte XML-Datei enthält. Für Rechnungen, die nur aus einer XML-Datei bestehen (XRechnung), nehmen Sie bitte ein XML Tool.
@@ -148,24 +142,26 @@ Das Profil (BT-24) legt fest, welche Daten eine Rechnung enthält. Der Editor bi
 * Rechnungen mit der Leitlinien-ID einer anderen Version (z. B. `urn:zugferd.de:2p0:basic`) werden gelesen. Das Profil wird mit seinem Namen angezeigt, wenn es bekannt ist, sonst als „Other: <ID>“.
 * Noch nicht unterstützt: XRechnung 4.0 (seit September 2026 gibt es eine Vorabversion, die endgültige Version wird für das Frühjahr 2027 erwartet, XRechnung 3.0 bleibt mindestens bis 31. Juli 2027 gültig) und die Bruttorechnung, die für die nächste ZUGFeRD-Version geplant ist.
 
-ifdef::backend-pdf[<<<]
-
 [[wizards]]
 === Assistenten
-Ein Assistent führt von einem Ziel aus durch eine Aufgabe. Assistenten werden über das Menü *Assistenten* gestartet oder über die Karten der Startseite, die erscheint, solange kein Dokument offen ist. Das Menü enthält auch *Vorlagen-Layout bearbeiten...* und das Untermenü *Zuletzt verwendete Vorlagen* (die letzten fünf Vorlagen, deren Layout bearbeitet oder benutzt wurde).
+Ein Assistent führt von einem Ziel aus durch eine Aufgabe. Assistenten werden über das Menü *Assistenten* gestartet oder über die Karten der Startseite, die erscheint, solange kein Dokument offen ist. Das Menü enthält auch *Neue Vorlage...*, *Vorlage bearbeiten...* und das Untermenü *Zuletzt verwendete Vorlagen* (die letzten fünf Vorlagen, die bearbeitet oder benutzt wurden).
 
 *E-Rechnungs-Assistent:* erstellt eine E-Rechnung auf Ihrem Briefbogen oder hängt eine an ein vorhandenes PDF an. Jeder Schritt zeigt, was fehlt; *Weiter* ist möglich, wenn nichts fehlt, und die Hilfe-Schaltfläche des Dialogs erklärt die Schritte.
 
-. *Ziel:* eine neue Rechnung auf einem Briefbogen, eine neue Rechnung auf einer erzeugten leeren Seite, eine Rechnung zu einem vorhandenen PDF hinzufügen (dessen Seiten bleiben, wie sie sind) oder von einer Rechnungs-XML-Datei ausgehen. Dokumenttyp und Profil werden hier gewählt, siehe <<profiles,Profile und Versionen>>.
+. *Daten und Seiten:* zwei Fragen auf einer Seite, jede Kombination ist möglich. *Rechnungsdaten:* neu eingeben oder mit einer Rechnungs-XML-Datei beginnen; Dokumenttyp und Profil werden hier gewählt, siehe <<profiles,Profile und Versionen>>. *Seiten:* ohne Briefbogen auf einer leeren Seite mit der Wahl des Papiers (siehe unten), auf einer Vorlage aus der Liste (die zuletzt benutzten und die im Ordner der Vorlagen), mit dem Ordner-Knopf daneben oder einer mit *Neue Vorlage...* angelegten, oder an ein vorhandenes PDF anhängen (dessen Seiten bleiben, wie sie sind). Die Wahl der Seiten wird für die nächste Rechnung gemerkt. Ist ein gewähltes PDF keine Vorlage (es enthält kein Layout), weist der Assistent darauf hin und hängt die Rechnung an dieses PDF an.
 . *Verkäufer*, *Käufer*, *Positionen* und *Zahlung:* die Rechnungsdaten, mit denselben Feldern und Vorlagen wie im Reiter Rechnung. Der Verkäufer wird für die nächste Rechnung gemerkt.
-. *Vorlage:* der Briefbogen (siehe unten), eine Liste der letzten fünf Vorlagen, eine Vorschau mit den Bereichen des Layouts, eine Prüfung der Vorlage und *Layout bearbeiten...*. Bei der erzeugten leeren Seite wählen Sie stattdessen ihr Format: A3, A4, A5, Letter oder Legal, im Hoch- oder Querformat. Es ist das <<paper-size,Blattformat>> ihres Layouts. Die Auswahl wird sofort im Layout gespeichert, und alle Elemente werden übertragen; auf A5 werden Schrift und Tabellenspalten kleiner (80 %). Eine Seite im Querformat ist niedriger, eine Rechnung braucht deshalb eher eine zweite Seite. Der Name des Verkäufers steht oben, Kontakt und Steuernummern stehen in der Fußzeile, und auch die Folgeseiten sind leer. Die Seite und ihr Layout liegen als `blank.pdf` und `blank.json` im Ordner `.pdfixit/templates` Ihres Benutzerordners. Das Layout lässt sich bearbeiten und wird für die nächste Rechnung wieder benutzt; löschen Sie seine `.json`-Datei, wird das ursprüngliche Layout neu angelegt. Auch *Auf Vorgabe zurücksetzen* im Layout-Editor bietet das ursprüngliche Layout des Formats an.
+. *Vorlage:* die gewählte <<templates,Vorlage>> (siehe unten) als Vorschau mit den Bereichen des Layouts, eine Prüfung der Vorlage, *Andere Vorlage...* und *Layout bearbeiten...*. Beim Anhängen an ein vorhandenes PDF entfällt der Schritt. Ohne Briefbogen wählen Sie im ersten Schritt das Papier: A3, A4, A5, Letter oder Legal, im Hoch- oder Querformat. Es ist das <<paper-size,Blattformat>> ihres Layouts. Die Auswahl wird sofort im Layout gespeichert, und alle Elemente werden übertragen; auf A5 werden Schrift und Tabellenspalten kleiner (80 %). Eine Seite im Querformat ist niedriger, eine Rechnung braucht deshalb eher eine zweite Seite. Der Name des Verkäufers steht oben, Kontakt und Steuernummern stehen in der Fußzeile, und auch die Folgeseiten sind leer. Die Seite und ihr Layout liegen als Vorlage `blank.pdf` im Ordner `.pdfixit/templates` Ihres Benutzerordners. Das Layout lässt sich bearbeiten und wird für die nächste Rechnung wieder benutzt; löschen Sie die Datei, wird das ursprüngliche Layout neu angelegt. Auch *Auf Vorgabe zurücksetzen* im Layout-Editor bietet das ursprüngliche Layout des Formats an.
 . *Prüfung:* Die Rechnung wird erzeugt und geprüft (EN 16931 und PDF/A-3), während Sie die Seiten ansehen. Probleme stehen in einer Liste mit einem Link zum Schritt oder zum Layout-Editor, der sie behebt. Die *PDF/A-Stufe* und die *Sprache der Rechnung* werden hier gewählt und gemerkt. *Fertigstellen* öffnet die Rechnung als aktuelles Dokument; sie ist erst mit *In Datei schreiben* gespeichert.
 
-*Vorlagen und Layouts:* Die Vorlage ist ein einfaches Briefbogen-PDF aus einem beliebigen Programm (Word, LibreOffice, Druckerei, sogar ein Scan), ohne Platzhalter oder Markierungen. Das Programm verändert es nie: Die Rechnung wird auf die Seiten geschrieben. Wohin der Text kommt, steht in einer *Layout-Datei*, einer kleinen `.json`-Datei mit dem Namen der Vorlage neben dem PDF (`brief.pdf` hat `brief.json`). Ist der Ordner des PDFs nicht beschreibbar oder gehört eine `.json`-Datei dieses Namens zu etwas anderem, wird das Layout stattdessen im Ordner `.pdfixit/layouts` Ihres Benutzerordners gespeichert. Ohne Layout-Datei gelten die Positionen nach DIN 5008 (Form B). Das Layout enthält:
+[[templates]]*Vorlagen und Layouts:* Eine *Vorlage* ist eine PDF-Datei: die Seiten eines Briefbogens und, als eingebettete Datei, das *Layout*, das sagt, wohin der Text kommt. Jeder PDF-Betrachter zeigt sie als Briefbogen, mit einem großen diagonalen „Vorlage“ auf Seite 1; das Programm entfernt beides, bevor es die Seiten benutzt, in eine Rechnung kommen sie nie. *Assistenten > Neue Vorlage...* beginnt mit einem Briefbogen-PDF aus einem beliebigen Programm (Word, LibreOffice, Druckerei, sogar ein Scan, ohne Platzhalter oder Markierungen) oder mit einer leeren Seite, mit den Positionen nach DIN 5008 (Form B). Das PDF des Briefbogens wird nie verändert: Die Vorlage ist eine neue Datei. Beim ersten Speichern schlägt der Editor den Ordner `Vorlagen` im Ordner `PDFixit` Ihrer Dokumente vor. Wählen Sie ein PDF, das noch keine Vorlage ist, bietet das Programm an, eine daraus anzulegen. Ändert ein anderes Programm die Vorlage, kann das eingebettete Layout verloren gehen.
+
+*Passwort:* *Passwort...* im Layout-Editor verschlüsselt die Vorlage (AES-256), auch die Bilder darin. Enthält sie eine Unterschrift, sollte sie ein Passwort haben, der Editor weist bei Bildern darauf hin. Das Programm fragt beim Öffnen danach und merkt es sich nur, bis es beendet wird; ein vergessenes Passwort lässt sich nicht wiederherstellen. Die erzeugten Rechnungen haben nie ein Passwort.
+
+Das Layout enthält:
 
 * die Bereiche der Felder (Nummer, Daten, Verkäufer, Käufer, Rücksendeangabe, Seitenzahl, ...) und den *Textbereich*, in dem Positionen, Summen, Zahlungsbedingungen und Bankverbindung von Seite zu Seite fließen;
 * die *Beschriftungen*, die das Programm vor die Werte druckt (auf Deutsch oder Englisch, wie für die Rechnung gewählt). Jede Beschriftung lässt sich verschieben oder löschen, denn ein Briefbogen druckt sie vielleicht schon;
-* einen *Schlusstext* und ein *Unterschriftsbild*, die mit dem Textbereich wandern. Das Bild wird in der Layout-Datei gespeichert, jeder, der die Datei bekommt, kann es sehen;
+* einen *Schlusstext* und ein *Unterschriftsbild*, die mit dem Textbereich wandern. Das Bild wird in der Vorlage gespeichert, jeder, der die Datei bekommt, kann es sehen, außer sie hat ein Passwort;
 * einen *Zahlungs-QR-Code* („GiroCode“), mit festem Platz oder im Textbereich. Banking-Apps füllen damit eine Überweisung aus: Empfänger, IBAN, Zahlbetrag und Verwendungszweck (BT-83, im Schritt oder Reiter *Zahlung*), die Textvorlage des Verkäufers, wenn keiner angegeben ist (siehe <<text-templates,Textvorlagen>>), oder die Rechnungsnummer, wenn es auch keine Vorlage gibt. Eine gültige Gläubigerreferenz („RF...“) wird als solche übergeben. Der Code folgt der Richtlinie link:https://www.europeanpaymentscouncil.eu/sites/default/files/kb/file/2024-03/EPC069-12%20v3.1%20Quick%20Response%20Code%20-%20Guidelines%20to%20Enable%20the%20Data%20Capture%20for%20the%20Initiation%20of%20an%20SCT.pdf[EPC069-12, Version 3.1] des European Payments Council. Nötig sind ein Betrag in Euro von 0,01 bis 999999999,99, eine gültige IBAN und bei Konten außerhalb des Europäischen Wirtschaftsraums eine BIC. Sonst sowie bei Gutschriften, anderen Zahlungsarten (z. B. Lastschrift) und im Profil MINIMUM wird kein Code gedruckt und der Grund angezeigt. Zu lange Texte sind ein Fehler, sie werden nie gekürzt. Dieselben Daten müssen auch als Text auf der Rechnung stehen, damit der Zahler sie prüfen kann. In der fertigen Rechnung wird der Code gesucht; ist er nicht lesbar oder gibt es noch einen Zahlungscode mit anderen Daten, erscheint eine Warnung. Scannen Sie einen Probedruck, bevor Sie ein Layout verwenden;
 * die Quelle der *Folgeseiten*: Seite 2 der Vorlage (wird automatisch benutzt, wenn die Vorlage zwei Seiten hat), Seite 1 noch einmal, die erste Seite eines anderen PDFs oder eine leere Seite. Braucht eine lange Rechnung eine zweite Seite und die Vorlage hat nur eine, fragt der Assistent und merkt sich die Antwort im Layout.
 
@@ -182,27 +178,14 @@ Ein Wert, der nicht in seinen Bereich passt, ist ein Fehler und wird nie abgesch
 Drucken Sie in tatsächlicher Größe (100 %). Fensterumschläge und die Faltmarken sind für A4 im Hochformat.
 
 [[svg]]
-*SVG-Bilder:* Bilder im Layout können PNG, JPEG oder SVG sein. Ein SVG wird mit jSVG gelesen und als PDF-Pfade in die Rechnung geschrieben: Es bleibt in jeder Größe scharf und hat keine Auflösung. Verwendet wird die sichtbare Zeichnung ohne leeren Rand. Was beim Zuschneiden wegfällt, ist auch hier nicht in der Rechnung.
+*SVG-Bilder:* *Hinzufügen > SVG importieren...* (oder *Durch SVG ersetzen...* in den Eigenschaften eines Bildes) wandelt ein SVG oder SVGZ in PDF-Pfade um: Das Bild bleibt in jeder Größe scharf und hat keine Auflösung. Verwendet wird die sichtbare Zeichnung ohne leeren Rand.
 
-Unterstützt wird, was Logos meist brauchen. Alles, was sonst falsch gezeichnet würde, *lehnt der Editor beim Auswählen mit einer Begründung ab*. Ein SVG, das schon in einer Layout-Datei steht, wird bei jeder Verwendung genauso geprüft.
+Der Import zeigt zwei Ansichten nebeneinander: links, was jSVG zeichnet, rechts das PDF, wie es in die Rechnung kommt, gezeichnet von PDFBox. Beide werden gemeinsam gezoomt und verschoben (Strg+Mausrad, rechte Maustaste oder Leertaste mit Ziehen). Der rote Rahmen links ist der Teil, der ins PDF kommt, zuerst eng um das, was im SVG zu sehen ist. Ziehen Sie seine Kanten oder Ecken, um ihn kleiner oder größer zu machen: Größer gibt dem Bild einen durchsichtigen Rand und holt auch zurück, was über die Fläche des SVG hinausragt und dort abgeschnitten wird (zum Beispiel die Unterlänge eines „g“); dieser Teil ist blass gezeichnet. Zwei Schaltflächen setzen den Rahmen eng um den Inhalt oder auf die Fläche des SVG. Nach jeder Änderung wird das PDF neu erzeugt. Stimmt das PDF, speichert *Übernehmen* es im Layout. *Das SVG wird nicht geprüft*: Sie entscheiden anhand der beiden Ansichten.
 
-[cols="1,2"]
-|===
-|Unterstützt
-|Pfade, Rechtecke, Kreise, Ellipsen, Linien und Polygone; Linien mit Stärke, Enden, Ecken und Strichmuster; Gruppen und Transformationen; Deckkraft, auch von Gruppen; lineare und radiale Farbverläufe, auch transparent; Beschneidungen (`clipPath`) aus einer Form; `use` und `symbol` (ohne `viewBox`); `currentColor`; Farben als Name, `#rgb`, `#rrggbb` oder `rgb()`; CSS mit einfachen Selektoren (Element, `.klasse`, `#id`)
-|*Filter*
-|Werden nicht unterstützt, z. B. Schatten und Unschärfe. jSVG kennt nur wenige Filter (Versetzen, Unschärfe, Zusammenführen), und nur versuchsweise und als Pixel. Entfernen Sie sie im Zeichenprogramm.
-|*Text*
-|Wird automatisch in Pfade umgewandelt und ist in der Rechnung deshalb nicht als Text durchsuchbar. Unterstützt werden Schriftart, -größe, -gewicht und kursiv, Ausrichtung, Grundlinie (`dominant-baseline`), Buchstaben- und Wortabstand, Unter- und Durchstreichen, `tspan` mit eigenen Positionen und Text auf einem Pfad (`textPath`). Mitgeliefert und damit auf jedem Rechner gleich sind *Inter* (auch Light und SemiBold), *JetBrains Mono*, *Roboto* (auch Light und Medium), *Roboto Mono*, *Arimo*, *Tinos* und *Cousine*; `sans-serif` ist Arimo, `serif` Tinos und `monospace` Cousine. Andere Schriften müssen auf jedem Rechner installiert sein, der die Rechnung erzeugt. Fehlen Arial, Helvetica, Times New Roman oder Courier New, wird die mitgelieferte Schrift mit denselben Zeichenbreiten verwendet. Fehlt eine andere, wird Arimo verwendet, und die Prüfung der Rechnung weist darauf hin. Soll das Logo damit überall gleich aussehen, wandeln Sie den Text im Zeichenprogramm in Pfade um (in Inkscape *Pfad > Objekt in Pfad umwandeln*). Nicht unterstützt werden senkrechter Text, `direction: rtl`, Kapitälchen, `text-transform`, `baseline-shift`, `rotate`, `textLength`, Überstreichen, Text vor oder nach einem `textPath` und Schriften im SVG (`@font-face`).
-|Nicht unterstützt
-|Masken, Füllmuster, Marker (z. B. Pfeilspitzen), eingebettete und verlinkte Bilder, Füllmethoden (`mix-blend-mode`), wiederholte und gespiegelte Farbverläufe, `visibility: hidden`, Beschneidungen mit Gruppen, mehreren Formen, Transformation, `clipPathUnits="objectBoundingBox"` oder der Regel `evenodd`, verschachtelte `svg`-Elemente, `switch`, andere Einheiten als `px` innerhalb der Zeichnung, Prozentwerte für Formen, Farben mit Deckkraft (`rgba()`, `#rrggbbaa`), `hsl()` und CSS mit anderen Selektoren, `@`-Regeln oder `!important`
-|Abgelehnt
-|Skripte, Animationen und Verweise auf andere Dateien oder Adressen. Es wird nie etwas nachgeladen.
-|Grenzen
-|2 MB, 10.000 gezeichnete Elemente (Kopien durch `use` zählen mit), 60 Ebenen, 200.000 Pfadabschnitte, 5.000 Striche eines Strichmusters. Ein Pfad, der beim Zuschneiden zerteilt wird, darf 5.000 Abschnitte haben.
-|===
-
-Titel, Metadaten, ausgeblendete Elemente (`display: none`) und unbenutzte Definitionen werden weggelassen. Farbverläufe werden wie im SVG-Standard mit sRGB-Werten berechnet. Ältere Versionen von PDFixit können ein Layout mit einem SVG nicht öffnen.
+* *Gespeichert wird nur das PDF* im Layout (als Bild mit dem Format `pdf`), nicht das SVG. Um das Bild zu ändern, importieren Sie das SVG erneut.
+* Jeder Schritt, das Lesen und Zeichnen mit jSVG und das Umwandeln in PDF-Pfade, darf 2 Sekunden dauern. Ein SVG, das länger braucht, ist verdächtig und wird nicht importiert. Es wird nie etwas aus anderen Dateien oder Adressen nachgeladen.
+* Das PDF enthält, was jSVG zeichnet: Formen, Linien (als ihre Umrisse), Farbverläufe, Deckkraft und Beschneidungen. Text wird zu Pfaden. *Filter* (z. B. Schatten oder Unschärfe) zeichnet nur jSVG, das PDF hat die Formen ohne sie.
+* *Zuschneiden* blendet bei einem Vektorbild den Rest in der Rechnung aus; anders als bei PNG und JPEG ist er noch in der Rechnungsdatei.
 
 [[text-templates]]
 *Textvorlagen:* Texte können Felder der Rechnung enthalten. *Feld einfügen* bietet sie an, mit Beispielen für die Formate.
@@ -217,11 +200,9 @@ Ein unbekanntes Feld, ein unmögliches Format oder eine fehlende Klammer ist ein
 * Im *Layout* für Texte und die Texte von Beschriftungen, wenn dort *Felder einsetzen* eingeschaltet ist. Datumsangaben und Beträge erscheinen in der gedruckten Sprache. Texte älterer Layouts ändern sich nicht.
 * In den *Rechnungsparteien* als Textvorlagen eines Verkäufers für den Verwendungszweck (BT-83), die Zahlungsbedingungen (BT-20) und den Hinweis (BT-22). Sie gelten, wenn der Text in der Rechnung leer ist; das Feld zeigt das Ergebnis in Grau, und es folgt späteren Änderungen der Rechnung. Das Ergebnis wird ins XML geschrieben, gedruckt und im Zahlungs-QR-Code verwendet. Es hängt nicht von der gedruckten Sprache ab: Ohne Format erscheinen Datumsangaben wie 2026-02-28 und der Zahlbetrag wie 931.15 EUR. Monatsnamen erscheinen in der Sprache des Programms. Was in die Rechnung eingetippt wird, ist nie eine Vorlage, und eine eingelesene Rechnung wird durch Vorlagen nicht geändert, außer Sie wählen für sie eine Verkäufervorlage aus (dann gelten sie für alle leeren Texte) oder leeren selbst einen Text (dann gilt für diesen Text die Textvorlage des passenden gespeicherten Verkäufers). Beim Aktualisieren einer Verkäufervorlage aus einer Rechnung bleiben ihre Textvorlagen erhalten.
 
-*Layout-Editor:* *Assistenten > Vorlagen-Layout bearbeiten...* (oder *Layout bearbeiten...* im Schritt Vorlage) zeigt die Seiten der Vorlage mit den eingezeichneten Bereichen. Bereiche werden mit der Maus verschoben und in der Größe geändert. Mehrere Bereiche werden mit Strg+Klick ausgewählt oder indem Sie von einer freien Stelle der Seite aus einen Rahmen um sie ziehen, und gemeinsam verschoben. Bereiche rasten an den Kanten und Mitten anderer Bereiche und an *Hilfslinien* ein, die Sie aus den Linealen an den Rändern der Seite ziehen (und zum Entfernen aus der Seite heraus); halten Sie beim Ziehen Strg gedrückt, um etwas frei zu platzieren. Hilfslinien werden in der Layout-Datei gespeichert und nie gedruckt. Gezoomt (Schaltflächen oder Strg und Mausrad) und verschoben (Pfeiltasten oder Ziehen mit der rechten Maustaste oder bei gehaltener Leertaste) wird die Seite wie im Schwärzen-Dialog. Die Liste der Elemente enthält die Felder des Textbereichs in ihrer Reihenfolge, und ein Feld stellt Schriftgröße, Ausrichtung, Beschriftungen und die Folgeseiten ein. Ein Feld lässt sich mehrmals drucken, zum Beispiel eine USt-IdNr.: *Hinzufügen* bietet es noch einmal mit einem eigenen Bereich an. Im Textbereich darf jedes Feld nur einmal stehen, Positionen und Summen werden deshalb nur einmal gedruckt. *Eigener Abstand davor* in den Eigenschaften eines Elements des Textbereichs legt den Abstand zum Element davor fest (sonst 3 mm, zwischen aufeinanderfolgenden einzeiligen Feldern keiner; nie am Seitenanfang). In den Eigenschaften eines Bildes stellen Sie seine Drehung und seine Deckkraft ein, und *Zuschneiden...* wählt den Teil, der gedruckt wird: Der Rest ist nicht in der Rechnung, die Layout-Datei behält aber das ganze Bild. *Auflösung* macht die Rechnung kleiner (nicht bei <<svg,SVG-Bildern>>, sie haben keine): Ein Bild mit mehr Pixeln, als seine gedruckte Größe braucht, wird auf 300, 200, 150 oder 100 dpi verkleinert (voreingestellt ist das Original). Der Editor zeigt, wie viel es vorher und nachher belegt. Es wird nur verkleinert, wenn es dadurch weniger belegt, und die Layout-Datei behält das Original. Zeigen mehrere Elemente dasselbe Bild, richtet sich die Auflösung nach dem, das die meisten Pixel braucht. Ein Bild mit festem Platz passt immer in seinen Bereich, auch gedreht. *Beispieldaten* füllt die Seite mit einer erfundenen Rechnung, so sehen Sie die Wirkung beim Arbeiten; Warnungen sagen, wenn ein Bereich Text der Vorlage enthält, die Seite verlässt oder zu klein ist. *Auf Vorgabe zurücksetzen* ersetzt alle Elemente durch eine Vorgabe: DIN 5008 Form A oder B für einen Briefbogen oder *Moderne Rechnung* für eine Seite ohne Briefkopf. Diese Vorgaben sind für A4. Die moderne Rechnung druckt auch Absender, Bankverbindung und Steuernummern. In den Eigenschaften der Positionen stellen Sie die Dicke der Tabellenlinien (0 für keine Linie), die Hintergrundfarben der Kopfzeile und der Positionen (auch nur für jede zweite Position) und deren Überstand über den Text ein, in denen der Summen die Linie über dem Gesamtbetrag. Schrift, Folgeseiten und Hilfslinien bleiben erhalten. *Faltmarken* druckt Linien am linken Rand von Seite 1, an denen der Brief gefaltet wird (DIN 5008 für A4: Form A bei 87 und 192 mm, Form B bei 105 und 210 mm von oben). Ihre Länge wird in mm vom Blattrand aus eingestellt; die meisten Drucker lassen die ersten 4 bis 5 mm weg. Beim Zurücksetzen auf eine Vorgabe der DIN 5008 wechseln eingeschaltete Faltmarken zu deren Form. *Speichern* sagt, wo die Layout-Datei geschrieben wurde.
+*Layout-Editor:* *Assistenten > Neue Vorlage...* oder *Vorlage bearbeiten...* (oder *Layout bearbeiten...* im Schritt Vorlage) zeigt die Seiten der Vorlage mit den eingezeichneten Bereichen. Bereiche werden mit der Maus verschoben und in der Größe geändert. Mehrere Bereiche werden mit Strg+Klick ausgewählt oder indem Sie von einer freien Stelle der Seite aus einen Rahmen um sie ziehen, und gemeinsam verschoben. *Gruppieren* hält sie zusammen: Wer später einen davon zieht, verschiebt die ganze Gruppe (*Auflösen* in den Eigenschaften trennt sie wieder). Bereiche rasten an den Kanten und Mitten anderer Bereiche und an *Hilfslinien* ein, die Sie aus den Linealen an den Rändern der Seite ziehen (und zum Entfernen aus der Seite heraus); halten Sie beim Ziehen Strg gedrückt, um etwas frei zu platzieren. Hilfslinien werden in der Vorlage gespeichert und nie gedruckt. Gezoomt (Schaltflächen oder Strg und Mausrad) und verschoben (Pfeiltasten oder Ziehen mit der rechten Maustaste oder bei gehaltener Leertaste) wird die Seite wie im Schwärzen-Dialog. Die Liste der Elemente enthält die Felder des Textbereichs in ihrer Reihenfolge, und ein Feld stellt Schriftgröße, Ausrichtung, Beschriftungen und die Folgeseiten ein. Ein Feld lässt sich mehrmals drucken, zum Beispiel eine USt-IdNr.: *Hinzufügen* bietet es noch einmal mit einem eigenen Bereich an. Im Textbereich darf jedes Feld nur einmal stehen, Positionen und Summen werden deshalb nur einmal gedruckt. Bei einzeiligen Feldern mit Beschriftung davor, die mit gleichem linken Rand untereinander stehen (zum Beispiel IBAN und BIC), beginnen die Werte hinter der breitesten Beschriftung, wie in einer Tabelle; *Werte untereinander ausrichten* in den Einstellungen schaltet das ab. *In Text-Element umwandeln* in den Beschriftungs-Eigenschaften eines festen Feldes legt ein Text-Element mit der Beschriftung an ihre Stelle und schaltet die Beschriftung ab; Feld und Text bilden eine Gruppe, die Felder einer ausgerichteten Spalte werden zusammen umgewandelt. Dann lässt sich die Beschriftung wie jeder Text gestalten. *Eigener Abstand davor* in den Eigenschaften eines Elements des Textbereichs legt den Abstand zum Element davor fest (sonst 3 mm, zwischen aufeinanderfolgenden einzeiligen Feldern keiner; nie am Seitenanfang). In den Eigenschaften eines Bildes stellen Sie seine Drehung und seine Deckkraft ein, und *Zuschneiden...* wählt den Teil, der gedruckt wird, die Vorlage behält das ganze Bild. Bei PNG und JPEG ist der Rest nicht in der Rechnung; bei einem <<svg,Vektorbild>> ist er nur ausgeblendet. *Auflösung* macht die Rechnung kleiner (nicht bei <<svg,importierten SVGs>>, sie haben keine): Ein Bild mit mehr Pixeln, als seine gedruckte Größe braucht, wird auf 300, 200, 150 oder 100 dpi verkleinert (voreingestellt ist das Original). Der Editor zeigt, wie viel es vorher und nachher belegt. Es wird nur verkleinert, wenn es dadurch weniger belegt, und die Vorlage behält das Original. Zeigen mehrere Elemente dasselbe Bild, richtet sich die Auflösung nach dem, das die meisten Pixel braucht. Ein Bild mit festem Platz passt immer in seinen Bereich, auch gedreht. *Beispieldaten* füllt die Seite mit einer erfundenen Rechnung, so sehen Sie die Wirkung beim Arbeiten; Warnungen sagen, wenn ein Bereich Text der Vorlage enthält, die Seite verlässt oder zu klein ist. *Auf Vorgabe zurücksetzen* ersetzt alle Elemente durch eine Vorgabe: DIN 5008 Form A oder B für einen Briefbogen oder *Moderne Rechnung* für eine Seite ohne Briefkopf. Diese Vorgaben sind für A4. Die moderne Rechnung druckt auch Absender, Bankverbindung und Steuernummern. In den Eigenschaften der Positionen stellen Sie die Dicke der Tabellenlinien (0 für keine Linie), die Hintergrundfarben der Kopfzeile und der Positionen (auch nur für jede zweite Position) und deren Überstand über den Text ein, in denen der Summen die Linie über dem Gesamtbetrag. Schrift, Folgeseiten und Hilfslinien bleiben erhalten. *Faltmarken* druckt Linien am linken Rand von Seite 1, an denen der Brief gefaltet wird (DIN 5008 für A4: Form A bei 87 und 192 mm, Form B bei 105 und 210 mm von oben). Ihre Länge wird in mm vom Blattrand aus eingestellt; die meisten Drucker lassen die ersten 4 bis 5 mm weg. Beim Zurücksetzen auf eine Vorgabe der DIN 5008 wechseln eingeschaltete Faltmarken zu deren Form. *Speichern* schreibt die Vorlage; bei einer neuen fragt es, wohin. *Speichern unter...* schreibt sie unter einem anderen Namen, vorgeschlagen ist der Ordner `Vorlagen` in `Dokumente/PDFixit` (er wird beim ersten Auswählen oder Speichern einer Vorlage angelegt); danach bearbeitet der Editor die neue Datei, und im Assistenten wird sie für die Rechnung verwendet. Der Editor bleibt offen; *Schließen* beendet ihn und fragt nach, wenn Änderungen nicht gespeichert sind.
 
 *PDF/A-Stufe:* Eine erzeugte Rechnung ist PDF/A-3. Die Stufe ist *u* (Vorgabe: Text lässt sich extrahieren), *b* (einfach) oder *a* (mit formaler Struktur, siehe <<tagging,Stufe a>>). Sie wird im Schritt Prüfung gewählt und gemerkt, und `--pdfaLevel` setzt sie auf der Kommandozeile. Die erzeugte Rechnung hat keine eigene logische Struktur (keine Unterstützung für Screenreader); die Tags der Vorlage werden entfernt.
-
-ifdef::backend-pdf[<<<]
 
 [[pdf-standards]]
 === PDF-Standards
@@ -297,8 +278,6 @@ Die Hauptklasse ist `com.bw.pdfixit.Main`.
 Ohne Argumente startet sie die *grafische Oberfläche (GUI)*. +
 Mit reinen Dateinamen (ohne Optionen) werden diese Dateien in der GUI geöffnet, z. B. lädt `PDFixit.exe a.pdf b.pdf` die Datei `a.pdf` und hängt `b.pdf` an.
 
-ifdef::backend-pdf[<<<]
-
 [[cli]]
 == Kommandozeile (CLI)
 
@@ -318,8 +297,6 @@ java -cp "$(printf %s: lib/*.jar)" com.bw.pdfixit.Main -h
 ----
 
 Mit `--debug` erscheinen Debug-Ausgaben und Stacktraces. Die Option funktioniert auch zusammen mit Dateinamen, um die Oberfläche im Debug-Modus zu starten (für Oberfläche oder exe können Sie auch die Systemeigenschaft `pdfixit.debug=true` setzen).
-
-ifdef::backend-pdf[<<<]
 
 === Kommandozeilenoptionen
 
@@ -349,7 +326,7 @@ Die Optionen der Kommandozeile, nach Aufgaben geordnet. Wie das Werkzeug von der
 
 |`--originalpassword <Kennwort>`
 |`-pw`
-|Das Kennwort zum Öffnen der angegebenen Datei, falls sie geschützt ist.
+|Das Kennwort zum Öffnen der angegebenen Datei, falls sie geschützt ist. Bei `--generateInvoice` das Passwort der Vorlage.
 
 |`--userpassword <Kennwort>`
 |`-upw`
@@ -431,19 +408,15 @@ Die Optionen der Kommandozeile, nach Aufgaben geordnet. Wie das Werkzeug von der
 
 |`--generateInvoice <xml-Datei>`
 |`-gi`
-|Druckt das Rechnungs-XML (CII, ZUGFeRD / Factur-X / XRechnung) auf den mit `--template` angegebenen Briefbogen, hängt das XML an und schreibt das Ergebnis nach `--out`. Das Ergebnis wird geprüft (PDF/A-3 und EN 16931) und nur geschrieben, wenn es gültig ist.
+|Druckt das Rechnungs-XML (CII, ZUGFeRD / Factur-X / XRechnung) auf die mit `--template` angegebene Vorlage, hängt das XML an und schreibt das Ergebnis nach `--out`. Das Ergebnis wird geprüft (PDF/A-3 und EN 16931) und nur geschrieben, wenn es gültig ist.
 
 |`--template <pdf-Datei>`
 |`-tp`
-|Das Briefbogen-PDF. Es wird nie verändert.
-
-|`--layout <json-Datei>`
-|`-ly`
-|Eine Layout-Datei statt der, die zur Vorlage gefunden wird (neben dem PDF, dann in `.pdfixit/layouts`). Ohne Layout-Datei gelten die Positionen nach DIN 5008.
+|Die <<templates,Vorlage>>: Briefbogen und Layout in einer PDF-Datei, angelegt im Layout-Editor. Sie wird nie verändert. Hat sie ein Passwort, wird es mit `--originalpassword` angegeben.
 
 |`--continuation <template\|page1\|blank\|pdf-Datei>`
 |`-co`
-|Die Quelle der Folgeseiten einer langen Rechnung, wenn das Layout keine nennt: Seite 2 der Vorlage, Seite 1 noch einmal, leere Seiten oder die erste Seite eines PDFs. Die Layout-Datei wird nicht verändert. Das Programm fragt nie: Eine lange Rechnung auf einer einseitigen Vorlage ist ohne diese Option ein Fehler (Exit-Code 20).
+|Die Quelle der Folgeseiten einer langen Rechnung, wenn das Layout keine nennt: Seite 2 der Vorlage, Seite 1 noch einmal, leere Seiten oder die erste Seite eines PDFs. Die Vorlage wird nicht verändert. Das Programm fragt nie: Eine lange Rechnung auf einer einseitigen Vorlage ist ohne diese Option ein Fehler (Exit-Code 20).
 
 |`--pdfaLevel <a\|b\|u>`
 |`-pl`
@@ -482,8 +455,8 @@ Die Optionen der Kommandozeile, nach Aufgaben geordnet. Wie das Werkzeug von der
 * Eine Datei in Teile zu 10 Seiten aufteilen: `--out teil.pdf --split 10 gross.pdf`
 * Einen Bereich auf Seite 1 schwärzen: `--out geschwaerzt.pdf --redactArea 1:50,100,200,20 in.pdf`
 * Eine Rechnung anhängen: `--out rechnung.pdf --attachInvoice rechnung.xml in.pdf`
-* Eine Rechnung auf einen Briefbogen drucken: `--out rechnung.pdf --generateInvoice rechnung.xml --template briefbogen.pdf --pdfaLevel u --language de`
-* Dasselbe, mit den Folgeseiten nach Seite 1 des Briefbogens: `--out rechnung.pdf --generateInvoice rechnung.xml --template briefbogen.pdf --continuation page1`
+* Eine Rechnung auf einen Briefbogen drucken: `--out rechnung.pdf --generateInvoice rechnung.xml --template "briefbogen - Vorlage.pdf" --pdfaLevel u --language de`
+* Dasselbe, mit den Folgeseiten nach Seite 1 des Briefbogens: `--out rechnung.pdf --generateInvoice rechnung.xml --template "briefbogen - Vorlage.pdf" --continuation page1`
 
 *Auf der Kommandozeile nicht verfügbar:* Umwandeln in einen PDF-Standard (nur Prüfen), Ersetzen oder Zusammenführen von Schriften, Erzeugen der Rechnungsdaten (nötig ist eine fertige XML-Datei; Editor und Assistent erzeugen sie), Bearbeiten des Layouts (der Layout-Editor), Komprimierung umschalten, Seiten drehen oder entfernen.
 
@@ -503,7 +476,7 @@ Die Optionen der Kommandozeile, nach Aufgaben geordnet. Wie das Werkzeug von der
 |7  |`--validateInvoice` oder `--validatePdfa` zusammen mit `--split`.
 |8  |`--extractInvoice` angegeben, das Dokument enthält aber keine Rechnung.
 |9  |Schwärzen eines Dokuments mit Rechnung verlangt, aber `--removeInvoice` fehlt.
-|10 |Das Rechnungs-XML (`--attachInvoice`, `--generateInvoice`), die Vorlage, das Layout, ein PDF für die Folgeseiten oder das Zertifikat (`--certificate`) existiert nicht.
+|10 |Das Rechnungs-XML (`--attachInvoice`, `--generateInvoice`), die Vorlage, ein PDF für die Folgeseiten oder das Zertifikat (`--certificate`) existiert nicht.
 |11 |Die Validierung des Ergebnisses konnte nicht ausgeführt werden.
 |12 |Das Ergebnis ist keine gültige Rechnung (`--validateInvoice` oder die erzeugte Rechnung).
 |13 |Die angehängte Rechnung wäre kein konformes PDF/A-3- bzw. EN-16931-Dokument. Das Dokument bleibt unverändert.
@@ -512,14 +485,12 @@ Die Optionen der Kommandozeile, nach Aufgaben geordnet. Wie das Werkzeug von der
 |16 |`--extractXmp` angegeben, das Dokument enthält aber keine XMP-Metadaten.
 |17 |Ungültige Argumente von `--generateInvoice`: kein `--template`, eine Vorlagen-Option ohne `--generateInvoice`, ein unbekannter Wert für `--pdfaLevel`, `--language` oder `--continuation` oder eine Kombination mit Eingabedateien oder anderen Optionen.
 |18 |Das Rechnungs-XML von `--generateInvoice` kann nicht gelesen werden oder seine Daten sind unvollständig. Es wird nichts geschrieben.
-|19 |Vorlage, Layout oder Erzeugung meldeten Fehler (zum Beispiel ein Layout einer anderen Vorlage oder ein Wert, der nicht in seinen Bereich passt). Sie werden mit Element und Seite aufgelistet. Es wird nichts geschrieben.
+|19 |Vorlage oder Erzeugung meldeten Fehler (zum Beispiel ein PDF ohne Layout, ein fehlendes oder falsches Passwort oder ein Wert, der nicht in seinen Bereich passt). Sie werden mit Element und Seite aufgelistet. Es wird nichts geschrieben.
 |20 |Die Rechnung braucht mehr Seiten als die einseitige Vorlage hat und `--continuation` fehlt.
 |===
 
 *Hinweis:* Die Kommandozeile unterstützt derzeit nur einen Teil des gesamten Funktionsumfangs. +
 Fragen Sie gerne nach, wenn Sie eine bestimmte Funktion brauchen.
-
-ifdef::backend-pdf[<<<]
 
 === Umgebungen ohne Display (headless)
 
@@ -535,10 +506,10 @@ PDFBox verwendet intern einige Klassen des *Abstract Window Toolkit (AWT)*. Dies
 
 == Lizenz
 
-ifdef::backend-pdf[]
+ifdef::manual[]
 Dieses Projekt ist gemeinfrei (The Unlicense), siehe die Datei `LICENSE`.
 endif::[]
-ifndef::backend-pdf[]
+ifndef::manual[]
 Dieses Projekt ist gemeinfrei (The Unlicense), siehe link:LICENSE[LICENSE].
 endif::[]
 
@@ -550,9 +521,6 @@ Die Fachbegriffe des Rechnungseditors (Kennungen, Namen, Kardinalität, Datentyp
 NOTE: Diese Anwendung enthält eine Implementierung des semantischen Datenmodells der EN 16931-1. Die Vervielfältigung erfolgt mit Genehmigung von CEN und DIN als Urheberrechtsinhaber. CEN und DIN übernehmen keine Haftung für die Nutzung des Inhalts und die Implementierung dieser Anwendung und geben keine ausdrückliche oder stillschweigende Gewährleistung für irgendeinen Zweck dieser Implementierung. Im Zweifel gilt der offizielle, von DIN bereitgestellte Text der Norm (https://www.dinmedia.de).
 
 Die Codelisten des Rechnungseditors (Länder, Währungen, Einheiten, Zahlungsarten, ...) sind die der EN 16931, entnommen der Aufstellung der Europäischen Kommission: „Full listing of the code lists as used in EN16931“, Version 18.0, gültig ab 15.11.2026 (https://ec.europa.eu/digital-building-blocks/sites/display/DIGITAL/Registry+of+supporting+artefacts+to+implement+EN16931[Registry of supporting artefacts to implement EN16931]). Die Codes und ihre Namen werden gepflegt von ISO (ISO 3166-1 Ländercodes, ISO 4217 Währungscodes, ISO/IEC 6523 Kennungsschemata), UN/ECE (UNTDID-Codelisten, Empfehlungen Nr. 20 und 21 für Einheiten), IANA (MIME-Typen) und der Europäischen Kommission (EAS, VATEX).
-
-
-ifdef::backend-pdf[<<<]
 
 [[appendix-pdf-standards]]
 == Anhang: PDF-Standards
@@ -622,8 +590,6 @@ Ein PDF-Standard ist eine Vereinbarung darüber, was ein PDF enthalten darf, dam
 
 Im Zweifel: *PDF/A-3b* für E-Rechnungen und *PDF/A-2b* für reine Archivierung.
 
-ifdef::backend-pdf[<<<]
-
 [[dependencies]]
 == Anhang: Abhängigkeiten
 
@@ -663,11 +629,11 @@ Die vom Werkzeug verwendeten Bibliotheken und Schriften (die Versionen stehen in
 
 |https://www.formdev.com/flatlaf/[FlatLaf] (`flatlaf`, `flatlaf-fonts-inter`, `flatlaf-fonts-jetbrains-mono`, `flatlaf-fonts-roboto`, `flatlaf-fonts-roboto-mono`)
 |Benutzeroberfläche
-|Das moderne Look-And-Feel einschließlich heller und dunkler Themen sowie die Schriften Inter, JetBrains Mono, Roboto und Roboto Mono, auch für Text in <<svg,SVG-Bildern>>.
+|Das moderne Look-And-Feel einschließlich heller und dunkler Themen sowie die Schriften Inter, JetBrains Mono, Roboto und Roboto Mono.
 
 |https://github.com/bweng20/jSVGIcon[jSVGIcon]
 |Symbole, SVG-Bilder
-|Wandelt die SVG-Dateien der Symbole (z. B. `calendar.svg`) in Swing-Icons um, die mit der Schriftgröße skalieren, und <<svg,SVG-Bilder>> im Layout in Formen.
+|Wandelt die SVG-Dateien der Symbole (z. B. `calendar.svg`) in Swing-Icons um, die mit der Schriftgröße skalieren, und <<svg,importierte SVGs>> in Formen, die als PDF-Pfade geschrieben werden.
 
 |https://github.com/zxing/zxing[ZXing] (`core`)
 |QR-Codes
@@ -689,4 +655,3 @@ Die vom Werkzeug verwendeten Bibliotheken und Schriften (die Versionen stehen in
 |Tests
 |Führt die Unit-Tests aus (nur Test-Scope, nicht Teil der Anwendung).
 |===
-

@@ -5,6 +5,13 @@ import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.PdfTagger;
 import com.bw.pdfixit.PdfaValidator;
 import com.bw.pdfixit.ValidationResult;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutImage;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
+import com.bw.pdfixit.template.model.TableStyle;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.contentstream.operator.Operator;
 import org.apache.pdfbox.cos.COSBase;
@@ -450,13 +457,12 @@ class TemplateEngineTest {
 
     @Test
     void test_continuationSources() throws Exception {
-        Path other = tmp.resolve("folgeseite.pdf");
-        Files.write(other, TestTemplates.continuationPdf());
+        byte[] other = TestTemplates.continuationPdf();
         byte[] template = TestTemplates.letterhead(false);
         for (Layout.Continuation source : Layout.Continuation.values()) {
             Layout l = layout();
             l.continuation = source;
-            l.continuationFile = other;
+            l.continuationPdf = other;
             TemplateEngine.Result r = render(template, l, content(40), PdfStandardProfile.PDFA_3U);
             assertNoProblems(r);
             Assertions.assertTrue(r.pageCount() >= 2, source.toString());
@@ -524,9 +530,9 @@ class TemplateEngineTest {
         // Page 2 of the template chosen, but there is none.
         l.continuation = Layout.Continuation.TEMPLATE;
         Assertions.assertTrue(render(onePage, l, content(40), PdfStandardProfile.PDFA_3U).choiceNeeded());
-        // The chosen PDF is missing.
+        // The page of the chosen PDF is missing.
         l.continuation = Layout.Continuation.PDF;
-        l.continuationFile = tmp.resolve("missing.pdf");
+        l.continuationPdf = null;
         Assertions.assertTrue(render(onePage, l, content(40), PdfStandardProfile.PDFA_3U).choiceNeeded());
         // A choice.
         l.continuation = Layout.Continuation.BLANK;
@@ -541,8 +547,7 @@ class TemplateEngineTest {
      */
     @Test
     void test_validInEveryLevel() throws Exception {
-        Path other = tmp.resolve("folgeseite.pdf");
-        Files.write(other, TestTemplates.continuationPdf());
+        byte[] other = TestTemplates.continuationPdf();
         for (Layout.Continuation source : List.of(Layout.Continuation.TEMPLATE, Layout.Continuation.PAGE1,
                 Layout.Continuation.PDF))
             for (PdfStandardProfile level : TemplatePreparer.LEVELS) {
@@ -551,7 +556,7 @@ class TemplateEngineTest {
                 l.parts.addAll(layout().parts.subList(Layout.DEFAULT_PARTS.size(), layout().parts.size()));
                 l.images.putAll(layout().images);
                 l.continuation = source;
-                l.continuationFile = other;
+                l.continuationPdf = other;
                 TemplateEngine.Result r = render(TestTemplates.letterhead(true), l, content(90), level);
                 assertNoProblems(r);
                 Assertions.assertTrue(r.pageCount() >= 3, what);

@@ -2,6 +2,14 @@ package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.PdfStandardProfile;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Guide;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.PageFormat;
+import com.bw.pdfixit.template.model.PageSize;
+import com.bw.pdfixit.template.model.Position;
+import com.bw.pdfixit.template.model.Rect;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.cos.COSArray;
 import org.apache.pdfbox.cos.COSDictionary;
@@ -233,11 +241,11 @@ class PageFitTest {
         // Not used without a paper, and not written.
         Assertions.assertEquals(List.of(), TemplateCheck.check(template, l));
         Assertions.assertEquals(new PageFit.Fit(1, 0, 0), PageFit.of(210, 297, null, l.paperPosition));
-        Assertions.assertNull(Layout.fromJson(l.toJson(null), null).paperPosition);
+        Assertions.assertNull(Layout.fromJson(l.toJson()).paperPosition);
 
         l.paper = new PageSize(PageFormat.A3, false);
         l.paperPosition = new Position(87, 123);
-        Layout read = Layout.fromJson(l.toJson(null), null);
+        Layout read = Layout.fromJson(l.toJson());
         Assertions.assertEquals(l.paperPosition, read.paperPosition);
         Assertions.assertFalse(isCutOff(template, l));
         l.paperPosition = new Position(88, 0);
@@ -338,8 +346,7 @@ class PageFitTest {
     @Test
     void test_invoiceOnOtherPaper() throws Exception {
         byte[] template = TestTemplates.letterhead(true);
-        Path other = tmp.resolve("next.pdf");
-        Files.write(other, TestTemplates.continuationPdf());
+        byte[] other = TestTemplates.continuationPdf();
         for (PageSize paper : List.of(new PageSize(PageFormat.A5, false), new PageSize(PageFormat.LETTER, false),
                 new PageSize(PageFormat.A3, false), new PageSize(PageFormat.A4, true))) {
             Layout l = Layout.din5008(Layout.Form.B);
@@ -347,14 +354,14 @@ class PageFitTest {
             l.pageWidth = 210.0;
             l.pageHeight = 297.0;
             new PaperSetup(l, template, false).setPaper(paper, null, true);
-            l = Layout.fromJson(l.toJson(null), null);
+            l = Layout.fromJson(l.toJson());
             Assertions.assertEquals(paper, l.paper);
             Assertions.assertEquals(paper, l.nextPaper);
             Assertions.assertEquals(List.of(), TemplateCheck.check(template, l).stream()
                     .filter(p -> p.severity() != Problem.Severity.INFO).toList(), paper.toString());
             for (Layout.Continuation source : Layout.Continuation.values()) {
                 l.continuation = source;
-                l.continuationFile = other;
+                l.continuationPdf = other;
                 TemplateEngine.Result r = TemplateEngine.render(template, l,
                         InvoiceRenderer.content(sample(45), DE), DE, PdfStandardProfile.PDFA_3U, List.of());
                 Assertions.assertEquals(List.of(), r.problems(), paper + " " + source);

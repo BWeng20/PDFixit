@@ -1,6 +1,11 @@
 package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.template.Problem.Severity;
+import com.bw.pdfixit.template.model.Element;
+import com.bw.pdfixit.template.model.Label;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.Rect;
+import com.bw.pdfixit.template.model.Region;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -210,9 +215,8 @@ class TemplateCheckTest {
         Assertions.assertTrue(TemplateCheck.check(TestTemplates.onePageLetterhead(), l).isEmpty());
 
         l.continuation = Layout.Continuation.PDF;
-        l.continuationFile = tmp.resolve("missing.pdf");
-        assertOnly(TemplateCheck.check(TestTemplates.letterhead(false), l), Severity.ERROR, null, "missing.pdf");
-        Files.write(l.continuationFile, TestTemplates.continuationPdf());
+        assertOnly(TemplateCheck.check(TestTemplates.letterhead(false), l), Severity.ERROR, null, "");
+        l.continuationPdf = TestTemplates.continuationPdf();
         Assertions.assertTrue(TemplateCheck.check(TestTemplates.letterhead(false), l).isEmpty());
         // Its header line at 15 mm from the top is checked against the regions of the following pages.
         fixedNext(l, "number").rect = new Rect(20, 12, 60, 5);
@@ -221,22 +225,5 @@ class TemplateCheckTest {
 
     private static Element fixedNext(Layout l, String id) {
         return l.fields.stream().filter(e -> id.equals(e.id) && e.next).findFirst().orElseThrow();
-    }
-
-    @Test
-    void test_templateFile() throws Exception {
-        Path template = tmp.resolve("Rechnung.pdf");
-        Files.write(template, TestTemplates.letterhead(false));
-        Path layouts = tmp.resolve("layouts");
-        List<Problem> problems = TemplateCheck.check(template, LayoutFiles.find(template, layouts));
-        assertOnly(problems, Severity.INFO, null, "DIN 5008");
-
-        Files.writeString(tmp.resolve("Rechnung.json"), "{\"other\": true}");
-        LayoutFiles.save(Layout.din5008(Layout.Form.B), template, layouts);
-        problems = TemplateCheck.check(template, LayoutFiles.find(template, layouts));
-        assertOnly(problems, Severity.INFO, null, "Rechnung.json");
-
-        problems = TemplateCheck.check(tmp.resolve("missing.pdf"), LayoutFiles.find(template, layouts));
-        Assertions.assertTrue(TemplateCheck.hasErrors(problems), problems.toString());
     }
 }

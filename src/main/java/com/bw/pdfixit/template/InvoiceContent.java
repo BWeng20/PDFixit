@@ -1,6 +1,8 @@
 package com.bw.pdfixit.template;
 
 import com.bw.pdfixit.invoice.PaymentCode;
+import com.bw.pdfixit.template.model.Layout;
+import com.bw.pdfixit.template.model.LayoutField;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

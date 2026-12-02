@@ -12,20 +12,20 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The manual of the tool: the README as PDF.<br>
+ * The manual of the tool: the README as one HTML page, opened in the browser.<br>
  * The file is not part of the jar. The distribution has it beside the jar, so it is searched in the folders of the
  * class path and the module path.
  */
 public final class Manual {
 
     /**
-     * Name of the PDF.
+     * Name of the page.
      */
-    static final String FILE_NAME = "manual.pdf";
+    static final String FILE_NAME = "manual.html";
 
 
     /**
-     * System property with the path of the PDF, used if the program is not started from a distribution
+     * System property with the path of the page, used if the program is not started from a distribution
      * (e.g. by the Gradle task "run").
      */
     static final String PROPERTY = "pdfixit.manual";
@@ -41,7 +41,7 @@ public final class Manual {
     public static Path find() {
 
         final String language = I18n.getLocale().getLanguage();
-        final String i18nFileName = language.equals("de") ? "manual_de.pdf" : "manual.pdf";
+        final String i18nFileName = language.equals("de") ? "manual_de.html" : FILE_NAME;
 
         String configured = System.getProperty(PROPERTY);
         if (configured != null && !configured.isBlank()) {

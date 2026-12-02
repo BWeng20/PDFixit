@@ -97,8 +97,8 @@ public class UI extends JPanel {
     protected static FileNameExtensionFilter imageFilter = new FileNameExtensionFilter(I18n.t("filter.image"), "jpeg", "jpg", "png");
     protected static FileNameExtensionFilter sigFilter = new FileNameExtensionFilter(I18n.t("filter.p12"), "p12");
 
-    final JTextField ownerPasswordField = new JTextField();
-    final JTextField userPasswordField = new JTextField();
+    final RevealPasswordField ownerPasswordField = new RevealPasswordField();
+    final RevealPasswordField userPasswordField = new RevealPasswordField();
 
     final JButton saveButton = new JButton(I18n.t("ui.save"));
     final JCheckBox compression = new JCheckBox(I18n.t("ui.compression"));
@@ -193,7 +193,7 @@ public class UI extends JPanel {
     final JCheckBox sign = new JCheckBox(I18n.t("ui.sign"));
     final JLabel signatureKeyFileName = new JLabel();
     private File signatureKeyFile;
-    final JPasswordField signaturePasswordField = new JPasswordField();
+    final RevealPasswordField signaturePasswordField = new RevealPasswordField();
     final JButton browseSignature = new JButton(I18n.t("ui.selectP12"));
 
 
@@ -907,6 +907,9 @@ public class UI extends JPanel {
 
         ownerPasswordField.getDocument().addDocumentListener(passwordChecker);
         userPasswordField.getDocument().addDocumentListener(passwordChecker);
+        // They are given to others, a generated one is copied e.g. into a password manager.
+        ownerPasswordField.allowCopy();
+        userPasswordField.allowCopy();
     }
 
     /**
@@ -1558,6 +1561,10 @@ public class UI extends JPanel {
         }
         if (!Wizards.ALL.isEmpty())
             menu.addSeparator();
+        JMenuItem newTemplate = new JMenuItem(I18n.t("menu.wizards.newTemplate"));
+        newTemplate.setToolTipText(I18n.t("menu.wizards.newTemplate.tip"));
+        newTemplate.addActionListener(e -> com.bw.pdfixit.ui.template.LayoutEditorDialog.create(SwingUtilities.getWindowAncestor(this)));
+        menu.add(newTemplate);
         JMenuItem layout = new JMenuItem(I18n.t("menu.wizards.layout"));
         layout.setToolTipText(I18n.t("menu.wizards.layout.tip"));
         layout.addActionListener(e -> com.bw.pdfixit.ui.template.LayoutEditorDialog.chooseAndEdit(SwingUtilities.getWindowAncestor(this)));
@@ -1616,14 +1623,14 @@ public class UI extends JPanel {
     }
 
     /**
-     * The cards of the start page: the wizards, then the layout editor.
+     * The cards of the start page: the wizards, then a new template.
      */
     private List<StartPage.Card> startCards() {
         List<StartPage.Card> cards = new ArrayList<>();
         for (Wizard wizard : Wizards.ALL)
             cards.add(new StartPage.Card(wizard.title(), wizard.description(), wizard.icon(), () -> wizard.start(this)));
-        cards.add(new StartPage.Card(I18n.t("start.layout"), I18n.t("menu.wizards.layout.tip"), "svg/card-layout",
-                () -> com.bw.pdfixit.ui.template.LayoutEditorDialog.chooseAndEdit(SwingUtilities.getWindowAncestor(this))));
+        cards.add(new StartPage.Card(I18n.t("start.layout"), I18n.t("menu.wizards.newTemplate.tip"), "svg/card-layout",
+                () -> com.bw.pdfixit.ui.template.LayoutEditorDialog.create(SwingUtilities.getWindowAncestor(this))));
         return cards;
     }
 
@@ -1694,7 +1701,7 @@ public class UI extends JPanel {
     protected String[] passwordsForSave() {
         if (pdfaMode())
             return new String[]{"", ""};
-        return new String[]{ownerPasswordField.getText().trim(), userPasswordField.getText().trim()};
+        return new String[]{ownerPasswordField.password().trim(), userPasswordField.password().trim()};
     }
 
     /**
@@ -1780,8 +1787,8 @@ public class UI extends JPanel {
         var prefs = Preferences.getInstance();
         prefs.set(Preferences.USER_PREF_SIG_ENABLED, this.sign.isSelected());
         if (prefs.getBoolean(Preferences.USER_PREF_STORE_PASSWORDS, false)) {
-            prefs.set(Preferences.USER_PREF_OWNER_PASSWORD, this.ownerPasswordField.getText().trim());
-            prefs.set(Preferences.USER_PREF_USER_PASSWORD, this.userPasswordField.getText().trim());
+            prefs.set(Preferences.USER_PREF_OWNER_PASSWORD, this.ownerPasswordField.password().trim());
+            prefs.set(Preferences.USER_PREF_USER_PASSWORD, this.userPasswordField.password().trim());
             prefs.set(Preferences.USER_PREF_SIG_PASSWORD, new String(this.signaturePasswordField.getPassword()));
         } else {
             prefs.remove(Preferences.USER_PREF_OWNER_PASSWORD);
@@ -1796,7 +1803,7 @@ public class UI extends JPanel {
     protected synchronized void load(Path file, MergeOptions mo, Consumer<PDDocument> r) {
         documentProxy.ensuredNotClosed();
         synchronized (this) {
-            String pw = ownerPasswordField.getText().trim();
+            String pw = ownerPasswordField.password().trim();
             if (pw.isEmpty())
                 pw = null;
 
@@ -3087,20 +3094,20 @@ public class UI extends JPanel {
     }
 
     /**
-     * Opens the manual (the README as PDF, which lies beside the jar) in the PDF viewer of the system.
+     * Opens the manual (the README as HTML page, which lies beside the jar) in the browser.
      */
     private void openManual() {
-        java.nio.file.Path pdf = Manual.find();
-        if (pdf == null) {
+        java.nio.file.Path page = Manual.find();
+        if (page == null) {
             toaster.toast(ToastType.ERROR, 10000, I18n.t("toast.manualMissing"));
             return;
         }
         try {
             Desktop desktop = Desktop.isDesktopSupported() ? Desktop.getDesktop() : null;
-            if (desktop != null && desktop.isSupported(Desktop.Action.OPEN)) {
-                desktop.open(pdf.toFile());
+            if (desktop != null && desktop.isSupported(Desktop.Action.BROWSE)) {
+                desktop.browse(page.toUri());
             } else {
-                toaster.toast(ToastType.INFO, 10000, I18n.t("toast.manualNoViewer"), pdf);
+                toaster.toast(ToastType.INFO, 10000, I18n.t("toast.manualNoViewer"), page);
             }
         } catch (Exception e) {
             toaster.toast(ToastType.ERROR, 10000, I18n.t("toast.manualFailed"), e.getMessage());
@@ -3123,7 +3130,7 @@ public class UI extends JPanel {
     }
 
     protected void updatePermissions() {
-        boolean rightsPossible = !pdfaMode && !ownerPasswordField.getText().trim().isEmpty();
+        boolean rightsPossible = !pdfaMode && !ownerPasswordField.password().trim().isEmpty();
         permissionsHint.setText(rightsPossible ? " " : I18n.t(pdfaMode ? "perm.hint.pdfa" : "perm.hint.password"));
         allowPrinting.setEnabled(rightsPossible);
         allowExtraction.setEnabled(rightsPossible);
