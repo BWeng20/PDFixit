@@ -107,6 +107,7 @@ public final class InvoiceTable extends JTable {
     private Path folder;
     private int sortColumn;
     private boolean ascending;
+    private JPopupMenu popup;
 
     private final class Model extends AbstractTableModel {
         @Override
@@ -263,7 +264,18 @@ public final class InvoiceTable extends JTable {
                 openSelected();
             }
         });
-        setComponentPopupMenu(createPopup());
+        popup = createPopup();
+        setComponentPopupMenu(popup);
+    }
+
+    /**
+     * Adds entries to the menu of a row, after a separator, e.g. the actions of the Invoice Manager on an invoice. The
+     * row under the mouse is selected before the menu is shown: actions that follow the selection are up to date.
+     */
+    public void addMenuItems(JMenuItem... items) {
+        popup.addSeparator();
+        for (JMenuItem i : items)
+            popup.add(i);
     }
 
     /**

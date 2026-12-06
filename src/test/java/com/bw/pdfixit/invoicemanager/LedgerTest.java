@@ -26,8 +26,8 @@ class LedgerTest {
      * Level 1 seven days after the due date, level 2 fourteen days after level 1.
      */
     private static final List<ReminderLevel> LEVELS = List.of(
-            new ReminderLevel(7, 7, "Reminder {invoice}", "Open: {open}"),
-            new ReminderLevel(14, 10, "Dunning {level}", "Pay by {deadline}"));
+            new ReminderLevel(7, 7, BigDecimal.ZERO, "Reminder {invoice}", "Open: {open}"),
+            new ReminderLevel(14, 10, BigDecimal.ZERO, "Dunning {level}", "Pay by {deadline}"));
 
     @TempDir
     Path dir;

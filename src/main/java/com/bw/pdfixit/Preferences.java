@@ -91,6 +91,11 @@ public class Preferences {
      * User preferences key for the last directory of invoice XML files (import and export in the invoice editor).
      */
     public final static String USER_PREF_LAST_XML_DIR = "last-xml-dir";
+
+    /**
+     * The folder of the last bank statement or received invoice the Invoice Manager imported.
+     */
+    public final static String USER_PREF_LAST_IMPORT_DIR = "last-import-dir";
     /**
      * User preferences key for the folder the invoice overview read last.
      */

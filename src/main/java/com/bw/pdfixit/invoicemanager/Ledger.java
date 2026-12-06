@@ -27,10 +27,11 @@ import java.util.TreeMap;
  * What the invoices of a business don't say: the payments and the payment reminders that were sent. The status of the
  * invoices (open, paid, overdue, cancelled, reminded) is calculated from the invoices and these, see {@link #status};
  * it isn't stored.<br>
- * The file has both as lists:
+ * The file has both as lists, and the received invoices that were paid, by their file in the folder of the business:
  * <pre>
  * { "payments": [ { "invoice": "RE-2026-0001", "date": "2026-12-01", "amount": "119.00", "note": "..." } ],
- *   "reminders": [ { "invoice": "RE-2026-0001", "date": "2026-12-10", "level": 1 } ] }
+ *   "reminders": [ { "invoice": "RE-2026-0001", "date": "2026-12-10", "level": 1 } ],
+ *   "settled": [ { "file": "received/2026/Lumi RE-77.pdf", "date": "2026-12-03" } ] }
  * </pre>
  */
 public final class Ledger {
@@ -59,6 +60,25 @@ public final class Ledger {
     }
 
     /**
+     * A received invoice that was paid.
+     *
+     * @param file The file of the invoice, relative to the folder of the business, with "/".
+     * @param date When it was paid.
+     */
+    public record Settled(String file, LocalDate date) {
+    }
+
+    /**
+     * What was invoiced to a customer.
+     *
+     * @param customer The name of the buyer.
+     * @param currency The currency, "" if the invoices have none.
+     * @param net      The net amounts, less the credit notes.
+     */
+    public record CustomerSum(String customer, String currency, BigDecimal net) {
+    }
+
+    /**
      * The numbers of the overview of a business. The sums are per currency; the key of invoices without currency is "".
      *
      * @param open        Invoices with an amount still to be paid, also the overdue ones.
@@ -70,14 +90,21 @@ public final class Ledger {
      * @param nextDue     The open invoice that is due next and not overdue, null if there is none.
      * @param nextDueDate Its due date.
      * @param remind      The invoices whose next payment reminder is due.
+     * @param invoicedMonth The net amounts invoiced this month, less the credit notes.
+     * @param invoicedYear  The same for this year.
+     * @param invoicedLastYear The same for last year.
+     * @param customers   What was invoiced to the customers this year, the largest first.
      */
     public record Summary(int open, Map<String, BigDecimal> openSums, int overdue, Map<String, BigDecimal> overdueSums,
                           Map<String, BigDecimal> paidMonth, Map<String, BigDecimal> paidYear, InvoiceFiles nextDue,
-                          LocalDate nextDueDate, int remind) {
+                          LocalDate nextDueDate, int remind, Map<String, BigDecimal> invoicedMonth,
+                          Map<String, BigDecimal> invoicedYear, Map<String, BigDecimal> invoicedLastYear,
+                          List<CustomerSum> customers) {
     }
 
     private final List<Payment> payments = new ArrayList<>();
     private final List<Reminder> reminders = new ArrayList<>();
+    private final List<Settled> settled = new ArrayList<>();
 
     /**
      * Reads the payments. A file that isn't there is an empty ledger.
@@ -104,6 +131,12 @@ public final class Ledger {
             int level = r.path("level").asInt(0);
             if (invoice != null && date != null && level > 0)
                 ledger.reminders.add(new Reminder(invoice, date, level));
+        }
+        for (JsonNode r : root.path("settled")) {
+            String settledFile = text(r.get("file"));
+            LocalDate date = date(text(r.get("date")));
+            if (settledFile != null && date != null)
+                ledger.settled.add(new Settled(settledFile, date));
         }
         return ledger;
     }
@@ -145,6 +178,12 @@ public final class Ledger {
             n.put("invoice", r.invoice());
             n.put("date", r.date().toString());
             n.put("level", r.level());
+        }
+        ArrayNode paid = root.putArray("settled");
+        for (Settled r : settled) {
+            ObjectNode n = paid.addObject();
+            n.put("file", r.file());
+            n.put("date", r.date().toString());
         }
         SafeFile.write(file, os -> MAPPER.writeValue(os, root));
     }
@@ -195,6 +234,27 @@ public final class Ledger {
 
     public boolean remove(Reminder reminder) {
         return reminders.remove(reminder);
+    }
+
+    /**
+     * When the received invoice was paid, null if it isn't.
+     *
+     * @param file Relative to the folder of the business, see {@link Settled}.
+     */
+    public LocalDate settledOn(String file) {
+        for (Settled r : settled)
+            if (r.file().equals(file))
+                return r.date();
+        return null;
+    }
+
+    /**
+     * Notes a received invoice as paid on the date, or as not paid if the date is null.
+     */
+    public void settle(String file, LocalDate date) {
+        settled.removeIf(r -> r.file().equals(file));
+        if (date != null)
+            settled.add(new Settled(file, date));
     }
 
     // ---------------------------------------------------------------- status
@@ -299,6 +359,28 @@ public final class Ledger {
                 nextDueDate = s.due();
             }
         }
+        Map<String, BigDecimal> invoicedMonth = new TreeMap<>(), invoicedYear = new TreeMap<>(),
+                invoicedLastYear = new TreeMap<>();
+        Map<List<String>, BigDecimal> byCustomer = new HashMap<>();
+        for (InvoiceFiles i : invoices) {
+            InvoiceEntry e = i.data();
+            if (!e.isReadable() || e.issueDate() == null || e.net() == null)
+                continue;
+            BigDecimal net = isCredit(e) ? e.net().abs().negate() : e.net();
+            int year = e.issueDate().getYear();
+            if (year == today.getYear() - 1)
+                invoicedLastYear.merge(currency(e), net, BigDecimal::add);
+            if (year != today.getYear())
+                continue;
+            invoicedYear.merge(currency(e), net, BigDecimal::add);
+            if (e.issueDate().getMonth() == today.getMonth())
+                invoicedMonth.merge(currency(e), net, BigDecimal::add);
+            byCustomer.merge(List.of(e.buyer() == null ? "" : e.buyer().trim(), currency(e)), net, BigDecimal::add);
+        }
+        List<CustomerSum> customers = new ArrayList<>();
+        for (Map.Entry<List<String>, BigDecimal> c : byCustomer.entrySet())
+            customers.add(new CustomerSum(c.getKey().get(0), c.getKey().get(1), c.getValue()));
+        customers.sort((a, b) -> b.net().compareTo(a.net()));
         Map<String, BigDecimal> paidMonth = new TreeMap<>(), paidYear = new TreeMap<>();
         for (Payment p : payments) {
             if (p.date().getYear() != today.getYear())
@@ -308,7 +390,8 @@ public final class Ledger {
             if (p.date().getMonth() == today.getMonth())
                 paidMonth.merge(currency, p.amount(), BigDecimal::add);
         }
-        return new Summary(open, openSums, overdue, overdueSums, paidMonth, paidYear, nextDue, nextDueDate, remind);
+        return new Summary(open, openSums, overdue, overdueSums, paidMonth, paidYear, nextDue, nextDueDate, remind,
+                invoicedMonth, invoicedYear, invoicedLastYear, customers);
     }
 
     private static String currency(InvoiceEntry e) {

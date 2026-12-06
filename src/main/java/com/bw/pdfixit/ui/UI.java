@@ -119,7 +119,7 @@ public class UI extends JPanel implements WizardHost {
 
     private int encryptionKeyLength = 256;
 
-    private final Toaster toaster = new Toaster();
+    final Toaster toaster = new Toaster();
 
     protected static JFileChooser savePdfChooser;
     protected static JFileChooser pdfChooser;
@@ -140,15 +140,9 @@ public class UI extends JPanel implements WizardHost {
     /**
      * The zoom of the pages, at the bottom of the {@link PageToolsStrip} (the pages keep the full height), like in
      * the {@link RedactionDialog}: a step bigger or smaller, the percent between, fit the pages to the width.
-     * Ctrl and the mouse wheel zoom too.
+     * Ctrl and the mouse wheel zoom too, see {@link ZoomView}.
      */
-    final RoundSvgButton zoomInButton = new RoundSvgButton("/svg/page-tool-zoom-in.svg",
-            RoundSvgButton.NAVIGATION_SIZE_IN_FONT_HEIGHTS);
-    final RoundSvgButton zoomOutButton = new RoundSvgButton("/svg/page-tool-zoom-out.svg",
-            RoundSvgButton.NAVIGATION_SIZE_IN_FONT_HEIGHTS);
-    final RoundSvgButton zoomFitButton = new RoundSvgButton("/svg/page-tool-zoom-fit.svg",
-            RoundSvgButton.NAVIGATION_SIZE_IN_FONT_HEIGHTS);
-    final JLabel zoomLabel = new JLabel(" ", SwingConstants.CENTER);
+    final ZoomBar zoomBar = new ZoomBar(pages, true);
     private static final String CARD_START = "start";
     private static final String CARD_PAGES = "pages";
     /**
@@ -306,6 +300,7 @@ public class UI extends JPanel implements WizardHost {
     private static final String TAB_DOCUMENT = "document";
     private static final String TAB_INVOICE = "invoice";
     private static final String TAB_PERMISSIONS = "permissions";
+    private static final String TAB_ATTACHMENTS = "attachments";
 
     final RoundSvgButton invoiceHelp = RoundSvgButton.createBadge();
 
@@ -328,6 +323,18 @@ public class UI extends JPanel implements WizardHost {
      * The panels of the open tabs, left of the divider.
      */
     private TabDrawer drawer;
+    /**
+     * The colored tabs beside the drawer.
+     */
+    private SideTabs sideTabs;
+    /**
+     * The files attached to the document that are not shown elsewhere.
+     */
+    private AttachmentsPanel attachmentsPanel;
+    /**
+     * Counts the reads of the attachments: only the result of the last one is shown.
+     */
+    private int attachmentsGeneration;
     /**
      * Where the user put the divider (pixels from the left edge of the split pane), 0 if the user never moved it. The
      * divider is there, but never left of what the open tabs need, see {@link #dividerTarget(int)}. This value, not the
@@ -409,7 +416,6 @@ public class UI extends JPanel implements WizardHost {
         wireDocumentControls();
         pages.addSelectionListener(e -> setSelectedPage(e.getFirstIndex() < 0 ? null : pages.getSelectedPage()));
         wirePageControls();
-        wireZoomControls();
         wirePermissionControls();
         wireSigningControls();
 
@@ -433,7 +439,6 @@ public class UI extends JPanel implements WizardHost {
             @Override
             public void componentResized(ComponentEvent e) {
                 updatePageCounter();
-                updateZoomControls();
             }
         });
         renderQueue.start();
@@ -490,17 +495,23 @@ public class UI extends JPanel implements WizardHost {
         Color documentColor = new Color(0x4A7FC1);
         Color invoiceColor = new Color(0x2E9C94);
         Color permissionsColor = new Color(0xD9962B);
+        Color attachmentsColor = new Color(0x8A63B8);
         drawer.addPanel(TAB_DOCUMENT, documentTab, documentColor);
         // The e-invoice: create or edit it and check it.
         drawer.addPanel(TAB_INVOICE, new InvoicePanel(this), invoiceColor);
         // The editor uses the height of the window: the items table grows with it.
         drawer.setFillsHeight(TAB_INVOICE);
         drawer.addPanel(TAB_PERMISSIONS, new BadgedBox(new PermissionsPanel(this), permissionHelp), permissionsColor);
+        // Other files attached to the document: listed, opened and saved.
+        attachmentsPanel = new AttachmentsPanel(this);
+        drawer.addPanel(TAB_ATTACHMENTS, attachmentsPanel, attachmentsColor);
 
         SideTabs tabs = new SideTabs(List.of(
                 new SideTabs.Spec(TAB_DOCUMENT, I18n.t("ui.tab.document"), "/svg/tab-document.svg", documentColor),
                 new SideTabs.Spec(TAB_INVOICE, I18n.t("ui.tab.invoice"), "/svg/tab-invoice.svg", invoiceColor),
-                new SideTabs.Spec(TAB_PERMISSIONS, I18n.t("ui.tab.permissions"), "/svg/tab-permissions.svg", permissionsColor)));
+                new SideTabs.Spec(TAB_PERMISSIONS, I18n.t("ui.tab.permissions"), "/svg/tab-permissions.svg", permissionsColor),
+                new SideTabs.Spec(TAB_ATTACHMENTS, I18n.t("ui.tab.attachments"), "/svg/tab-attachments.svg", attachmentsColor)));
+        sideTabs = tabs;
         drawer.setOpen(tabs.open());
         // In a small window or with a big font the controls scroll, they are not cut off.
         // The divider can't be moved over the controls: the scroll pane is not narrower than they need.
@@ -626,43 +637,6 @@ public class UI extends JPanel implements WizardHost {
         split.setDividerLocation(dividerTarget(0));
         defaultDivider = split.getDividerLocation();
         return split;
-    }
-
-    /**
-     * Sets up the zoom of the pages, see {@link PageToolsStrip}.
-     */
-    private void wireZoomControls() {
-        for (RoundSvgButton b : new RoundSvgButton[]{zoomInButton, zoomOutButton, zoomFitButton})
-            b.setOpaque(false);
-        zoomInButton.setToolTipText(I18n.t("zoom.in.tip"));
-        zoomInButton.addActionListener(e -> pages.setZoom(pages.nextZoom(true), null));
-        zoomOutButton.setToolTipText(I18n.t("zoom.out.tip"));
-        zoomOutButton.addActionListener(e -> pages.setZoom(pages.nextZoom(false), null));
-        zoomFitButton.setToolTipText(I18n.t("zoom.fitWidth.tip"));
-        zoomFitButton.addActionListener(e -> pages.setZoom(0, null));
-        // The strip is narrow: a smaller font for the percent.
-        LafStyle.font(zoomLabel, "Label.font", Font.PLAIN, 0.85f);
-        // Ctrl and the mouse wheel zoom in the pages, the buttons and the percent follow.
-        pages.addPropertyChangeListener("zoom", e -> updateZoomControls());
-        pages.addPropertyChangeListener("shownZoom", e -> updateZoomControls());
-        updateZoomControls();
-    }
-
-    /**
-     * Shows the zoom of the pages. Fitted, the percent changes with the width of the view and the selected page; the
-     * tooltip tells whether the pages are fitted.
-     */
-    private void updateZoomControls() {
-        // Without pages there is nothing to zoom; the zoom stays for the next document.
-        boolean hasPages = documentProxy != null && documentProxy.getPageCount() > 0;
-        int zoom = pages.getZoom();
-        int shown = hasPages ? pages.getShownZoom() : 0;
-        zoomLabel.setText(shown > 0 ? shown + " %" : " ");
-        zoomLabel.setEnabled(shown > 0);
-        zoomLabel.setToolTipText(shown <= 0 ? null : zoom > 0 ? zoom + " %" : I18n.t("zoom.fitted", shown));
-        zoomFitButton.setEnabled(hasPages && zoom != 0);
-        zoomOutButton.setEnabled(shown > 0 && pages.nextZoom(false) != zoom);
-        zoomInButton.setEnabled(shown > 0 && pages.nextZoom(true) != zoom);
     }
 
     /**
@@ -2367,7 +2341,6 @@ public class UI extends JPanel implements WizardHost {
         rotateClockwiseButton.setEnabled(enabled);
         exportImages.setEnabled(enabled);
         updatePageCounter();
-        updateZoomControls();
     }
 
     /**
@@ -2617,6 +2590,7 @@ public class UI extends JPanel implements WizardHost {
                         hadInvoice = hasInvoice;
                         invoiceActions.documentChanged(documentProxy, loaded);
                         updatePdfAState(invoiceAdded);
+                        updateAttachments();
                     });
 
                     initDocumentInformation();
@@ -2665,8 +2639,51 @@ public class UI extends JPanel implements WizardHost {
             saveButton.setEnabled(false);
             splitDocument.setEnabled(false);
             browseAppendButton.setEnabled(false);
-            runOnDispatch(() -> invoiceActions.documentChanged(documentProxy,  true));
+            runOnDispatch(() -> {
+                invoiceActions.documentChanged(documentProxy, true);
+                updateAttachments();
+            });
         }
+    }
+
+    /**
+     * Reads the attachments of the document in the background and shows them in their tab; the tab shows how many
+     * there are. Called on the event dispatch thread each time the document was loaded or changed.
+     */
+    private void updateAttachments() {
+        if (attachmentsPanel == null)
+            return;
+        final int generation = ++attachmentsGeneration;
+        final DocumentProxy proxy = documentProxy;
+        final PDDocument document = proxy == null ? null : proxy.getDocument();
+        if (document == null) {
+            attachmentsPanel.setAttachments(null, List.of());
+            sideTabs.setBadge(TAB_ATTACHMENTS, null);
+            return;
+        }
+        new SwingWorker<List<Attachments.Attachment>, Void>() {
+            @Override
+            protected List<Attachments.Attachment> doInBackground() throws Exception {
+                synchronized (proxy.getDocumentLock()) {
+                    return Attachments.list(proxy.getDocument());
+                }
+            }
+
+            @Override
+            protected void done() {
+                if (generation != attachmentsGeneration)
+                    return;
+                List<Attachments.Attachment> list;
+                try {
+                    list = get();
+                } catch (Exception e) {
+                    Log.debug("Failed to read the attachments: %s", e.getMessage());
+                    list = List.of();
+                }
+                attachmentsPanel.setAttachments(proxy, list);
+                sideTabs.setBadge(TAB_ATTACHMENTS, list.isEmpty() ? null : String.valueOf(list.size()));
+            }
+        }.execute();
     }
 
     /**

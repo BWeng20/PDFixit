@@ -4,6 +4,7 @@ import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.Log;
 import com.bw.pdfixit.Preferences;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.invoice.Party;
 import com.bw.pdfixit.invoice.Role;
 import com.bw.pdfixit.template.TemplateFile;
 import com.bw.pdfixit.ui.template.LayoutEditorDialog;
@@ -115,6 +116,19 @@ final class InvoiceWizardSession {
 
     InvoiceWizardSession(WizardHost host) {
         this(host, null, null);
+    }
+
+    /**
+     * A new invoice to the buyer, e.g. a contact of the Invoice Manager: its payment conditions are used as with a
+     * buyer chosen from the presets.
+     */
+    InvoiceWizardSession(WizardHost host, Party buyer) {
+        this(host, null, null);
+        data.buyer.copyFrom(buyer);
+        fields.reload();
+        fields.selectMatchingPresets();
+        fields.useMatchingBuyer();
+        refresh();
     }
 
     /**

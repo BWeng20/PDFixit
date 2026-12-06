@@ -44,16 +44,16 @@ final class PageToolsStrip extends JPanel {
         add(Box.createVerticalGlue());
         // The zoom of the pages at the bottom, apart from the tools that change pages: bigger, the percent, smaller
         // (like the page counter between its buttons), then fit to the width.
-        add(ui.zoomInButton);
-        add(ui.zoomLabel);
-        add(ui.zoomOutButton);
+        add(ui.zoomBar.in);
+        add(ui.zoomBar.label);
+        add(ui.zoomBar.out);
         add(Box.createVerticalStrut(groupGap / 5));
-        add(ui.zoomFitButton);
+        add(ui.zoomBar.fit);
         add(Box.createVerticalStrut(groupGap / 5));
 
         for (Component c : getComponents())
             if (c instanceof RoundSvgButton || c instanceof PageCounter || c instanceof PageOrientation
-                    || c == ui.zoomLabel)
+                    || c == ui.zoomBar.label)
                 ((JComponent) c).setAlignmentX(Component.CENTER_ALIGNMENT);
         setOpaque(true);
     }

@@ -205,6 +205,7 @@ public final class TemplateStep implements WizardStep {
         loadError = null;
         edit.setEnabled(false);
         pages.setMessage(I18n.t("wizard.template.loading"));
+        final float dpi = pages.renderDpi();
         new SwingWorker<Loaded, Void>() {
             @Override
             protected Loaded doInBackground() throws Exception {
@@ -217,7 +218,7 @@ public final class TemplateStep implements WizardStep {
                     checked.add(0, new Problem(Problem.Severity.ERROR, I18n.t("template.check.letterTemplate"), null));
                 PagesView.Rendered rendered = null;
                 try {
-                    rendered = PagesView.render(PageFit.apply(opened.letterhead(), opened.layout(), false));
+                    rendered = PagesView.render(PageFit.apply(opened.letterhead(), opened.layout(), false), dpi);
                 } catch (Exception e) {
                     // Damaged: the check says why.
                     Log.info("Template preview: %s", e.getMessage());

@@ -6,7 +6,6 @@ import com.bw.pdfixit.ui.LafStyle;
 import com.bw.pdfixit.ui.invoicelist.InvoiceTable;
 
 import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -22,26 +21,36 @@ import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
+import java.util.List;
 import java.util.Map;
 
 /**
- * The overview of the business: what is open, what is overdue, what was paid this month and this year, and which
- * invoice is due next. The boxes of open and overdue invoices lead to the list of those invoices.
+ * The overview of the business: what is open and overdue, which reminders are due, which invoice is due next, which
+ * recurring invoices are to be written, what was paid, what was invoiced and to whom. The boxes lead to the invoices
+ * they count.
  */
 final class OverviewView extends JPanel {
 
+    private static final int CUSTOMERS = 3;
+
     private final Box open = new Box("manager.overview.open");
     private final Box overdue = new Box("manager.overview.overdue");
-    private final Box paidMonth = new Box("manager.overview.paidMonth");
-    private final Box paidYear = new Box("manager.overview.paidYear");
-    private final Box nextDue = new Box("manager.overview.nextDue");
     private final Box remind = new Box("manager.overview.remind");
+    private final Box nextDue = new Box("manager.overview.nextDue");
+    private final Box recurring = new Box("manager.overview.recurring");
+    private final Box paid = new Box("manager.overview.paidMonth");
+    private final Box invoicedMonth = new Box("manager.overview.invoicedMonth");
+    private final Box invoicedYear = new Box("manager.overview.invoicedYear");
+    private final Box customers = new Box("manager.overview.customers");
+    private final JButton openNext = new JButton(I18n.t("manager.overview.showInvoice"));
+    private final JButton writeRecurring = new JButton(I18n.t("manager.overview.writeRecurring"));
     private final NumberFormat amounts = InvoiceTable.amountFormat();
     private final DateTimeFormatter dates = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
             .withLocale(I18n.getLocale());
+    private String nextNumber;
 
     /**
-     * A box: a caption, a large value and a line below.
+     * A box: a caption, a large value, a line below and the buttons.
      */
     private static final class Box extends JPanel {
         final JLabel value = new JLabel(" ");
@@ -64,54 +73,103 @@ final class OverviewView extends JPanel {
             add(value);
             add(javax.swing.Box.createVerticalStrut(4));
             add(detail);
+            add(javax.swing.Box.createVerticalGlue());
             add(javax.swing.Box.createVerticalStrut(8));
             add(actions);
+        }
+
+        JButton button(String key) {
+            JButton b = new JButton(I18n.t(key));
+            actions.add(b);
+            return b;
         }
     }
 
     OverviewView(InvoiceManagerWindow window) {
         super(new BorderLayout());
         setBorder(BorderFactory.createEmptyBorder(16, 16, 16, 16));
-        JButton showOpen = new JButton(I18n.t("manager.overview.showOpen"));
-        showOpen.addActionListener(e -> window.showInvoices(InvoicesView.Show.OPEN));
-        open.actions.add(showOpen);
-        JButton showOverdue = new JButton(I18n.t("manager.overview.showOverdue"));
-        showOverdue.addActionListener(e -> window.showInvoices(InvoicesView.Show.OVERDUE));
-        overdue.actions.add(showOverdue);
-        JButton showRemind = new JButton(I18n.t("manager.overview.showRemind"));
-        showRemind.addActionListener(e -> window.showInvoices(InvoicesView.Show.REMIND));
-        remind.actions.add(showRemind);
+        open.button("manager.overview.showOpen").addActionListener(e -> window.showInvoices(InvoicesView.Show.OPEN));
+        overdue.button("manager.overview.showOverdue")
+                .addActionListener(e -> window.showInvoices(InvoicesView.Show.OVERDUE));
+        remind.button("manager.overview.showRemind")
+                .addActionListener(e -> window.showInvoices(InvoicesView.Show.REMIND));
+        openNext.addActionListener(e -> {
+            if (nextNumber != null)
+                window.showInvoice(nextNumber);
+        });
+        nextDue.actions.add(openNext);
+        writeRecurring.setToolTipText(I18n.t("manager.overview.writeRecurring.tip"));
+        writeRecurring.addActionListener(e -> window.writeRecurring());
+        recurring.actions.add(writeRecurring);
+        recurring.button("manager.overview.showRecurring")
+                .addActionListener(e -> window.showInvoices(InvoicesView.Show.RECURRING));
+        paid.button("manager.overview.showPaid").addActionListener(e -> window.showInvoices(InvoicesView.Show.PAID));
+        invoicedYear.button("manager.export.invoices")
+                .addActionListener(e -> window.exportInvoices(null, null));
+        customers.button("manager.overview.showContacts").addActionListener(e -> window.showContacts());
+        LafStyle.font(customers.value, "Label.font", Font.BOLD, 1.1f);
 
         JPanel grid = new JPanel(new GridLayout(0, 3, 14, 14));
-        grid.add(open);
-        grid.add(overdue);
-        grid.add(nextDue);
-        grid.add(paidMonth);
-        grid.add(paidYear);
-        grid.add(remind);
+        for (Box b : new Box[]{open, overdue, remind, nextDue, recurring, paid, invoicedMonth, invoicedYear, customers})
+            grid.add(b);
         add(grid, BorderLayout.NORTH);
     }
 
-    void setSummary(Ledger.Summary s) {
+    /**
+     * @param recurringDue The recurring invoices whose next one is to be written.
+     * @param recurringAll All recurring invoices.
+     */
+    void setSummary(Ledger.Summary s, int recurringDue, int recurringAll) {
         open.value.setText(sums(s.openSums()));
         open.detail.setText(I18n.t("invoiceList.count", s.open()));
         overdue.value.setText(sums(s.overdueSums()));
         overdue.detail.setText(I18n.t("invoiceList.count", s.overdue()));
-        Color error = s.overdue() > 0 ? UIManager.getColor("Component.error.focusedBorderColor") : null;
-        overdue.value.setForeground(error != null ? error : s.overdue() > 0 ? new Color(0xcc3333) : null);
+        Color error = UIManager.getColor("Component.error.focusedBorderColor");
+        if (error == null)
+            error = new Color(0xcc3333);
+        overdue.value.setForeground(s.overdue() > 0 ? error : null);
         remind.value.setText(String.valueOf(s.remind()));
         remind.detail.setText(I18n.t("manager.overview.remindDetail"));
-        remind.value.setForeground(s.remind() > 0 ? overdue.value.getForeground() : null);
-        paidMonth.value.setText(sums(s.paidMonth()));
-        paidYear.value.setText(sums(s.paidYear()));
+        remind.value.setForeground(s.remind() > 0 ? error : null);
+        paid.value.setText(sums(s.paidMonth()));
+        paid.detail.setText(I18n.t("manager.overview.paidYear", sums(s.paidYear())));
         if (s.nextDue() == null) {
+            nextNumber = null;
             nextDue.value.setText("–");
             nextDue.detail.setText(" ");
         } else {
+            nextNumber = s.nextDue().data().number();
             nextDue.value.setText(dates.format(s.nextDueDate()));
             String buyer = s.nextDue().data().buyer();
-            nextDue.detail.setText(s.nextDue().data().number() + (buyer == null ? "" : " – " + buyer));
+            nextDue.detail.setText(nextNumber + (buyer == null ? "" : " – " + buyer));
         }
+        openNext.setEnabled(nextNumber != null);
+        recurring.value.setText(String.valueOf(recurringDue));
+        recurring.detail.setText(I18n.t("manager.overview.recurringDetail", recurringAll));
+        writeRecurring.setEnabled(recurringDue > 0);
+        invoicedMonth.value.setText(sums(s.invoicedMonth()));
+        invoicedMonth.detail.setText(I18n.t("manager.overview.net"));
+        invoicedYear.value.setText(sums(s.invoicedYear()));
+        invoicedYear.detail.setText(I18n.t("manager.overview.lastYear", sums(s.invoicedLastYear())));
+        List<Ledger.CustomerSum> top = s.customers();
+        if (top.isEmpty()) {
+            customers.value.setText("–");
+            customers.detail.setText(" ");
+        } else {
+            StringBuilder html = new StringBuilder("<html>");
+            for (int i = 0; i < Math.min(CUSTOMERS, top.size()); ++i) {
+                Ledger.CustomerSum c = top.get(i);
+                html.append(i == 0 ? "" : "<br>").append(escape(c.customer().isEmpty() ? "?" : c.customer()))
+                        .append(": ").append(amounts.format(c.net()))
+                        .append(c.currency().isEmpty() ? "" : " " + c.currency());
+            }
+            customers.value.setText(html.append("</html>").toString());
+            customers.detail.setText(I18n.t("manager.overview.customersDetail", top.size()));
+        }
+    }
+
+    private static String escape(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     /**

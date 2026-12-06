@@ -558,11 +558,13 @@ final class LetterDialog extends JDialog {
             return;
         }
         final Locale lang = printed();
+        // As sharp as the zoom of the preview needs: the pages are not rendered twice.
+        final float dpi = pages.renderDpi();
         new SwingWorker<Object[], Void>() {
             @Override
             protected Object[] doInBackground() throws Exception {
                 TemplateEngine.Result r = LetterRenderer.render(letterhead, layout, copy, lang);
-                PagesView.Rendered rendered = r.pdf() == null ? null : PagesView.render(r.pdf());
+                PagesView.Rendered rendered = r.pdf() == null ? null : PagesView.render(r.pdf(), dpi);
                 return new Object[]{r, rendered, LetterRenderer.check(copy)};
             }
 

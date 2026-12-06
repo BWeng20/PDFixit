@@ -1,53 +1,89 @@
 package com.bw.pdfixit.ui.invoicemanager;
 
 import com.bw.pdfixit.I18n;
+import com.bw.pdfixit.invoice.InvoiceEntry;
 import com.bw.pdfixit.invoice.InvoiceFiles;
 import com.bw.pdfixit.invoice.InvoiceStatus;
 import com.bw.pdfixit.invoice.Party;
 import com.bw.pdfixit.invoicemanager.Contacts;
+import com.bw.pdfixit.invoicemanager.Ledger;
 import com.bw.pdfixit.ui.LafStyle;
 import com.bw.pdfixit.ui.invoicelist.InvoiceTable;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.RowFilter;
 import javax.swing.SwingConstants;
-import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableRowSorter;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.text.NumberFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.FormatStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /**
- * The address book of the business: the contacts, and the invoices to the selected one with their sums.
+ * The address book of the business: the contacts with a search, and for the selected one its invoices and its history
+ * (invoices, payments, reminders and letters by date). A new invoice or letter can be started for it.
  */
 final class ContactsView extends JPanel {
 
+    /**
+     * A line of the history of a contact.
+     *
+     * @param file The file to open, null if there is none (a payment).
+     */
+    private record Event(LocalDate date, String kind, String text, String amount, Path file) {
+    }
+
+    private final InvoiceManagerWindow window;
     private final List<Party> contacts = new ArrayList<>();
     private List<InvoiceFiles> invoices = List.of();
     private Map<Path, InvoiceStatus> statuses = Map.of();
+    private Ledger ledger = new Ledger();
+    private List<LettersView.Letter> letters = List.of();
     /**
      * What is open per contact (index in the list), as text, e.g. "119,00 EUR".
      */
     private final List<String> openTexts = new ArrayList<>();
     private final NumberFormat amounts = InvoiceTable.amountFormat();
+    private final DateTimeFormatter dates = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+            .withLocale(I18n.getLocale());
     private final Model model = new Model();
     private final JTable table = new JTable(model);
+    private final TableRowSorter<Model> sorter = new TableRowSorter<>(model);
+    private final JTextField search = new JTextField(16);
+    private final JButton newInvoice = new JButton(I18n.t("manager.contacts.newInvoice"));
+    private final JButton newLetter = new JButton(I18n.t("manager.contacts.newLetter"));
     private final JLabel invoicesTitle = new JLabel(" ");
     private final InvoiceTable invoiceTable;
     private final JLabel totals = new JLabel(" ");
+    private final List<Event> history = new ArrayList<>();
+    private final HistoryModel historyModel = new HistoryModel();
+    private final JTable historyTable = new JTable(historyModel);
 
     private final class Model extends AbstractTableModel {
         @Override
@@ -84,13 +120,79 @@ final class ContactsView extends JPanel {
         }
     }
 
+    private final class HistoryModel extends AbstractTableModel {
+        @Override
+        public int getRowCount() {
+            return history.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return 4;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return I18n.t("manager.history.col." + column);
+        }
+
+        @Override
+        public Object getValueAt(int row, int column) {
+            Event e = history.get(row);
+            return switch (column) {
+                case 0 -> e.date() == null ? "" : dates.format(e.date());
+                case 1 -> e.kind();
+                case 2 -> e.text();
+                default -> e.amount();
+            };
+        }
+    }
+
     ContactsView(InvoiceManagerWindow window) {
         super(new BorderLayout(0, 8));
+        this.window = window;
         invoiceTable = new InvoiceTable(window, InvoiceTable.NUMBER, InvoiceTable.DATE, InvoiceTable.DUE,
                 InvoiceTable.GROSS, InvoiceTable.OPEN, InvoiceTable.STATUS, InvoiceTable.CURRENCY, InvoiceTable.TYPE,
                 InvoiceTable.FILES, InvoiceTable.NOTE);
+        JMenuItem inList = new JMenuItem(I18n.t("manager.contacts.showInList"));
+        inList.addActionListener(e -> {
+            InvoiceFiles i = invoiceTable.selectedInvoice();
+            if (i != null && i.data().number() != null)
+                window.showInvoice(i.data().number());
+        });
+        invoiceTable.addMenuItems(inList);
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
+        search.putClientProperty("JTextField.placeholderText", I18n.t("manager.contacts.search"));
+        search.putClientProperty("JTextField.showClearButton", true);
+        search.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                filter();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                filter();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                filter();
+            }
+        });
+        newInvoice.setToolTipText(I18n.t("manager.contacts.newInvoice.tip"));
+        newInvoice.addActionListener(e -> {
+            Party p = selected();
+            if (p != null)
+                window.newInvoice(p);
+        });
+        newLetter.setToolTipText(I18n.t("manager.contacts.newLetter.tip"));
+        newLetter.addActionListener(e -> {
+            Party p = selected();
+            if (p != null)
+                window.newLetter(p);
+        });
         JButton edit = new JButton(I18n.t("manager.contacts.edit"));
         edit.setToolTipText(I18n.t("manager.contacts.edit.tip"));
         edit.addActionListener(e -> window.editContacts());
@@ -100,14 +202,21 @@ final class ContactsView extends JPanel {
         JButton exportGlobal = new JButton(I18n.t("manager.contacts.export"));
         exportGlobal.setToolTipText(I18n.t("manager.contacts.export.tip"));
         exportGlobal.addActionListener(e -> window.exportContacts());
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
-        top.add(edit);
-        top.add(importGlobal);
-        top.add(exportGlobal);
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
+        left.add(search);
+        left.add(newInvoice);
+        left.add(newLetter);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
+        right.add(edit);
+        right.add(importGlobal);
+        right.add(exportGlobal);
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(left, BorderLayout.CENTER);
+        top.add(right, BorderLayout.EAST);
         add(top, BorderLayout.NORTH);
 
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.setAutoCreateRowSorter(true);
+        table.setRowSorter(sorter);
         table.setFillsViewportHeight(true);
         DefaultTableCellRenderer rightAligned = new DefaultTableCellRenderer();
         rightAligned.setHorizontalAlignment(SwingConstants.RIGHT);
@@ -117,14 +226,37 @@ final class ContactsView extends JPanel {
                 showInvoices();
         });
 
-        JPanel right = new JPanel(new BorderLayout(0, 6));
-        LafStyle.font(invoicesTitle, "Label.font", Font.BOLD, 1f);
-        right.add(invoicesTitle, BorderLayout.NORTH);
-        right.add(new JScrollPane(invoiceTable), BorderLayout.CENTER);
-        right.add(totals, BorderLayout.SOUTH);
+        historyTable.setFillsViewportHeight(true);
+        historyTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        historyTable.getColumnModel().getColumn(0).setPreferredWidth(90);
+        historyTable.getColumnModel().getColumn(1).setPreferredWidth(110);
+        historyTable.getColumnModel().getColumn(2).setPreferredWidth(260);
+        historyTable.getColumnModel().getColumn(3).setPreferredWidth(100);
+        historyTable.getColumnModel().getColumn(3).setCellRenderer(rightAligned);
+        historyTable.setToolTipText(I18n.t("manager.history.tip"));
+        historyTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int row = historyTable.getSelectedRow();
+                if (e.getClickCount() == 2 && row >= 0 && history.get(row).file() != null)
+                    window.openFile(history.get(row).file());
+            }
+        });
 
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(table), right);
-        split.setResizeWeight(0.5);
+        JPanel invoicesPanel = new JPanel(new BorderLayout(0, 6));
+        invoicesPanel.add(new JScrollPane(invoiceTable), BorderLayout.CENTER);
+        invoicesPanel.add(totals, BorderLayout.SOUTH);
+        JTabbedPane details = new JTabbedPane();
+        details.addTab(I18n.t("manager.contacts.invoices"), invoicesPanel);
+        details.addTab(I18n.t("manager.contacts.history"), new JScrollPane(historyTable));
+
+        JPanel detailPanel = new JPanel(new BorderLayout(0, 6));
+        LafStyle.font(invoicesTitle, "Label.font", Font.BOLD, 1f);
+        detailPanel.add(invoicesTitle, BorderLayout.NORTH);
+        detailPanel.add(details, BorderLayout.CENTER);
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(table), detailPanel);
+        split.setResizeWeight(0.45);
         split.setBorder(null);
         add(split, BorderLayout.CENTER);
         showInvoices();
@@ -133,14 +265,18 @@ final class ContactsView extends JPanel {
     /**
      * Shows the contacts and the invoices. The selected contact stays selected if it is still there.
      *
-     * @param statuses The status of the invoices, see {@link com.bw.pdfixit.invoicemanager.Ledger#status}.
+     * @param statuses The status of the invoices, see {@link Ledger#status}.
+     * @param letters  The letters of the business, for the history.
      */
-    void setData(List<Party> contacts, List<InvoiceFiles> invoices, Map<Path, InvoiceStatus> statuses) {
+    void setData(List<Party> contacts, List<InvoiceFiles> invoices, Map<Path, InvoiceStatus> statuses, Ledger ledger,
+                 List<LettersView.Letter> letters) {
         Party selected = selected();
         this.contacts.clear();
         this.contacts.addAll(contacts);
         this.invoices = invoices;
         this.statuses = statuses;
+        this.ledger = ledger;
+        this.letters = letters;
         openTexts.clear();
         for (Party p : contacts)
             openTexts.add(openText(Contacts.invoicesOf(p, invoices)));
@@ -150,10 +286,16 @@ final class ContactsView extends JPanel {
             for (int i = 0; i < this.contacts.size(); ++i)
                 if (this.contacts.get(i).sameIdentity(selected)) {
                     int row = table.convertRowIndexToView(i);
-                    table.getSelectionModel().setSelectionInterval(row, row);
+                    if (row >= 0)
+                        table.getSelectionModel().setSelectionInterval(row, row);
                     break;
                 }
         showInvoices();
+    }
+
+    private void filter() {
+        String text = search.getText().trim();
+        sorter.setRowFilter(text.isEmpty() ? null : RowFilter.regexFilter("(?iu)" + Pattern.quote(text), 0, 1, 2, 3));
     }
 
     private Party selected() {
@@ -163,16 +305,75 @@ final class ContactsView extends JPanel {
 
     private void showInvoices() {
         Party p = selected();
+        newInvoice.setEnabled(p != null);
+        newLetter.setEnabled(p != null);
+        history.clear();
         if (p == null) {
             invoicesTitle.setText(I18n.t("manager.contacts.choose"));
             invoiceTable.setInvoices(List.of());
             totals.setText(" ");
+            historyModel.fireTableDataChanged();
             return;
         }
         List<InvoiceFiles> own = Contacts.invoicesOf(p, invoices);
         invoicesTitle.setText(I18n.t("manager.contacts.invoicesOf", p.displayName()));
         invoiceTable.setInvoices(own);
         totals.setText(InvoicesView.totals(own, statuses));
+        fillHistory(p, own);
+        historyModel.fireTableDataChanged();
+    }
+
+    /**
+     * The invoices of the contact, their payments and reminders, and the letters to it, the latest first.
+     */
+    private void fillHistory(Party p, List<InvoiceFiles> own) {
+        for (InvoiceFiles i : own) {
+            InvoiceEntry e = i.data();
+            String currency = e.currency() == null ? "" : " " + e.currency();
+            history.add(new Event(e.issueDate(), I18n.t(e.isCreditNote() ? "invoiceList.creditNote"
+                    : "invoiceList.invoice"), e.number(), amount(e.gross(), currency), i.files().get(0)));
+            if (e.number() == null)
+                continue;
+            for (Ledger.Payment pay : ledger.paymentsOf(e.number()))
+                history.add(new Event(pay.date(), I18n.t("manager.history.payment"),
+                        e.number() + (pay.note() == null ? "" : " – " + pay.note()), amount(pay.amount(), currency),
+                        null));
+            for (Ledger.Reminder r : ledger.remindersOf(e.number()))
+                history.add(new Event(r.date(), I18n.t("manager.history.reminder", r.level()), e.number(), "",
+                        letterOf(e.number(), r)));
+        }
+        for (LettersView.Letter l : letters)
+            if (l.recipient() != null && Party.sameName(l.recipient(), p.name) && !isReminder(l))
+                history.add(new Event(l.date(), I18n.t("manager.history.letter"),
+                        l.subject() == null ? l.file().getFileName().toString() : l.subject(), "", l.file()));
+        history.sort((a, b) -> a.date() == null ? 1 : b.date() == null ? -1 : b.date().compareTo(a.date()));
+    }
+
+    /**
+     * The letter of a reminder: the one with the invoice number as reference and the date of the reminder.
+     */
+    private Path letterOf(String number, Ledger.Reminder r) {
+        for (LettersView.Letter l : letters)
+            if (number.equals(l.reference()) && r.date().equals(l.date()))
+                return l.file();
+        return null;
+    }
+
+    /**
+     * True if the letter is a payment reminder of the ledger: its reference is the invoice, its date the one of the
+     * reminder.
+     */
+    private boolean isReminder(LettersView.Letter l) {
+        if (l.reference() == null || l.date() == null)
+            return false;
+        for (Ledger.Reminder r : ledger.remindersOf(l.reference()))
+            if (r.date().equals(l.date()))
+                return true;
+        return false;
+    }
+
+    private String amount(BigDecimal value, String currency) {
+        return value == null ? "" : amounts.format(value) + currency;
     }
 
     /**

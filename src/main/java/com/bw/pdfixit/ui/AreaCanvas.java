@@ -3,7 +3,6 @@ package com.bw.pdfixit.ui;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
-import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -22,9 +21,11 @@ import java.util.TreeSet;
  * Shows a page image and lets the user draw, select, move, resize and rotate rectangles.
  * Areas are reported in points of the displayed page.<br>
  * With {@link #setMultiSelection} several areas can be selected and moved together; dragging on the free page then
- * selects areas instead of drawing a new one.
+ * selects areas instead of drawing a new one.<br>
+ * In a scroll pane the page is zoomed and moved like all views of pages, see {@link ZoomView}; fitted, the whole page is
+ * in the view. 100 % is one pixel per point of the page.
  */
-public class AreaCanvas extends JComponent implements Scrollable {
+public class AreaCanvas extends ZoomView implements Scrollable {
 
     /**
      * Notifications of the canvas. Areas are in points of the displayed page,
@@ -74,7 +75,7 @@ public class AreaCanvas extends JComponent implements Scrollable {
      */
     protected static final int DRAG_START = 3;
 
-    private enum Mode {NONE, CREATE, MOVE, RESIZE, ROTATE, PAN}
+    private enum Mode {NONE, CREATE, MOVE, RESIZE, ROTATE}
 
     private BufferedImage image;
     /**
@@ -83,9 +84,9 @@ public class AreaCanvas extends JComponent implements Scrollable {
     private BufferedImage halved;
     private int halvings;
     /**
-     * Width of the page on the screen in pixels, 0 if the page is fitted to the component.
+     * Fitted, the room in pixels that is left free around the page.
      */
-    private int displayWidth;
+    private int fitMargin;
     private Color color = Color.BLACK;
     private boolean antialiasing;
     private final Color selectColor = Color.RED;
@@ -139,40 +140,15 @@ public class AreaCanvas extends JComponent implements Scrollable {
     private Point dragStart;
     private Point dragEnd;
 
-    /**
-     * True while the Space key is held: dragging with the left mouse button moves the page, like in image editors.
-     */
-    private boolean spacePan;
-    /**
-     * While the page is moved: where the mouse was on the screen, and the view position then.
-     */
-    private Point panStart;
-    private Point panOrigin;
-
     public AreaCanvas() {
-        setFocusable(true);
         setCursor(Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
 
         MouseAdapter ma = new MouseAdapter() {
             @Override
-            public void mouseEntered(MouseEvent e) {
-                // Space and the arrow keys work when the mouse is over the page, but not while the user types.
-                Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-                if (!(owner instanceof javax.swing.text.JTextComponent))
-                    requestFocusInWindow();
-            }
-
-            @Override
             public void mousePressed(MouseEvent e) {
-                requestFocusInWindow();
-                if (image == null)
+                // The right (or middle) mouse button, or Space and the left one, move the page, see ZoomView.
+                if (image == null || isPanButton(e))
                     return;
-
-                // The page is moved with the right (or middle) mouse button, or with Space and the left one.
-                if (spacePan || !SwingUtilities.isLeftMouseButton(e)) {
-                    startPan(e);
-                    return;
-                }
                 if (!editable) {
                     select(areaAt(e.getPoint()));
                     return;
@@ -222,7 +198,6 @@ public class AreaCanvas extends JComponent implements Scrollable {
                     case MOVE -> move(e.getPoint(), e.isControlDown());
                     case RESIZE -> resize(e.getPoint(), e.isControlDown());
                     case ROTATE -> rotate(e.getPoint(), e.isShiftDown());
-                    case PAN -> pan(e);
                     default -> {
                     }
                 }
@@ -287,88 +262,11 @@ public class AreaCanvas extends JComponent implements Scrollable {
         getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "deleteArea");
         getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "deleteArea");
         getActionMap().put("deleteArea", delete);
-
-        // The arrow keys move the page (Shift: further). Space makes the left mouse button move it.
-        bindScroll(KeyEvent.VK_LEFT, -1, 0);
-        bindScroll(KeyEvent.VK_RIGHT, 1, 0);
-        bindScroll(KeyEvent.VK_UP, 0, -1);
-        bindScroll(KeyEvent.VK_DOWN, 0, 1);
-        getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0, false), "panOn");
-        getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0, true), "panOff");
-        getActionMap().put("panOn", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                setSpacePan(true);
-            }
-        });
-        getActionMap().put("panOff", new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                setSpacePan(false);
-            }
-        });
-        // Space is not held any more if the focus goes elsewhere.
-        addFocusListener(new java.awt.event.FocusAdapter() {
-            @Override
-            public void focusLost(java.awt.event.FocusEvent e) {
-                setSpacePan(false);
-            }
-        });
     }
 
-    private void bindScroll(int key, int dx, int dy) {
-        for (int step : new int[]{48, 192}) {
-            String name = "scroll" + key + "_" + step;
-            getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, step == 48 ? 0 : InputEvent.SHIFT_DOWN_MASK), name);
-            getActionMap().put(name, new AbstractAction() {
-                @Override
-                public void actionPerformed(ActionEvent e) {
-                    scrollBy(dx * step, dy * step);
-                }
-            });
-        }
-    }
-
-    private void setSpacePan(boolean on) {
-        spacePan = on;
-        if (mode == Mode.NONE)
-            setCursor(Cursor.getPredefinedCursor(on ? Cursor.HAND_CURSOR
-                    : editable ? Cursor.CROSSHAIR_CURSOR : Cursor.DEFAULT_CURSOR));
-    }
-
-    /**
-     * Moves the page in the scroll pane, as far as it can go.
-     */
-    private void scrollBy(int dx, int dy) {
-        if (getParent() instanceof JViewport viewport) {
-            Point position = viewport.getViewPosition();
-            setViewPosition(viewport, position.x + dx, position.y + dy);
-        }
-    }
-
-    private void setViewPosition(JViewport viewport, int x, int y) {
-        viewport.setViewPosition(new Point(
-                Math.max(0, Math.min(x, getWidth() - viewport.getWidth())),
-                Math.max(0, Math.min(y, getHeight() - viewport.getHeight()))));
-    }
-
-    private void startPan(MouseEvent e) {
-        if (getParent() instanceof JViewport viewport) {
-            mode = Mode.PAN;
-            panStart = e.getLocationOnScreen();
-            panOrigin = viewport.getViewPosition();
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        }
-    }
-
-    /**
-     * The page follows the mouse. The position on the screen is used, the component moves while it is dragged.
-     */
-    private void pan(MouseEvent e) {
-        if (panStart != null && getParent() instanceof JViewport viewport) {
-            Point now = e.getLocationOnScreen();
-            setViewPosition(viewport, panOrigin.x - (now.x - panStart.x), panOrigin.y - (now.y - panStart.y));
-        }
+    @Override
+    protected Cursor idleCursor() {
+        return Cursor.getPredefinedCursor(editable ? Cursor.CROSSHAIR_CURSOR : Cursor.DEFAULT_CURSOR);
     }
 
     /**
@@ -458,10 +356,24 @@ public class AreaCanvas extends JComponent implements Scrollable {
         return pixelsPerPoint;
     }
 
+    /**
+     * Sets the picture of the page. The zoom stays: a picture of the same page at another resolution is shown at the
+     * same size.
+     */
     public void setImage(BufferedImage image, double pixelsPerPoint) {
         this.image = image;
         this.halved = null;
         this.pixelsPerPoint = pixelsPerPoint;
+        revalidate();
+        repaint();
+        fireShownZoom();
+    }
+
+    /**
+     * @param margin Fitted, the room in pixels that is left free around the page (default 0).
+     */
+    public void setFitMargin(int margin) {
+        this.fitMargin = margin;
         repaint();
     }
 
@@ -678,15 +590,8 @@ public class AreaCanvas extends JComponent implements Scrollable {
         return handle;
     }
 
-    /**
-     * True while the Space key is held: dragging moves the page.
-     */
-    protected boolean isSpacePan() {
-        return spacePan;
-    }
-
     private void updateCursor(Point p) {
-        if (spacePan || mode == Mode.PAN) {
+        if (isSpacePan() || isPanning()) {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             return;
         }
@@ -738,9 +643,20 @@ public class AreaCanvas extends JComponent implements Scrollable {
     public double getScale() {
         if (image == null)
             return 1;
+        int displayWidth = displayWidth();
         if (displayWidth > 0)
             return (double) displayWidth / image.getWidth();
-        return Math.min((double) getWidth() / image.getWidth(), (double) getHeight() / image.getHeight());
+        return Math.min((double) (getWidth() - 2 * fitMargin) / image.getWidth(),
+                (double) (getHeight() - 2 * fitMargin) / image.getHeight());
+    }
+
+    /**
+     * Width of the page on the screen in pixels for the zoom, 0 if the page is fitted to the component.
+     */
+    private int displayWidth() {
+        if (image == null || getZoom() <= 0)
+            return 0;
+        return (int) Math.round(image.getWidth() / pixelsPerPoint * getZoom() / 100.0);
     }
 
     /**
@@ -753,37 +669,36 @@ public class AreaCanvas extends JComponent implements Scrollable {
                 (int) (image.getWidth() * getScale()), (int) (image.getHeight() * getScale()));
     }
 
-    /**
-     * Sets how big the page is shown.
-     *
-     * @param width The width on the screen in pixels, 0 to fit the page to the component.
-     */
-    public void setDisplayWidth(int width) {
-        this.displayWidth = width;
-        revalidate();
-        repaint();
+    // ---------------------------------------------------------------------------------------------- zoom
+
+    @Override
+    protected boolean hasContent() {
+        return image != null;
+    }
+
+    @Override
+    protected int fittedZoom() {
+        return (int) Math.round(getScale() * pixelsPerPoint * 100);
     }
 
     /**
-     * Sets how big the page is shown in the scroll pane. The point of the page that is below the anchor stays below
-     * it.
-     *
-     * @param width  The width on the screen in pixels, 0 to fit the page to the component.
-     * @param anchor A point in the coordinates of the viewport, null for its center.
+     * A bigger page is rendered for a big zoom: not more than {@link ZoomSteps} allows.
      */
-    public void setDisplayWidth(int width, Point anchor) {
-        if (image == null || !(getParent() instanceof JViewport viewport)) {
-            setDisplayWidth(width);
-            return;
-        }
-        Point at = anchor == null ? new Point(viewport.getWidth() / 2, viewport.getHeight() / 2) : anchor;
-        Point position = viewport.getViewPosition();
-        Point2D onPage = toPoints(new Point(position.x + at.x, position.y + at.y));
-        setDisplayWidth(width);
-        // The layout now, so the page can be put back below the anchor.
-        viewport.getParent().validate();
-        Point now = toComponentPoint(onPage);
-        setViewPosition(viewport, now.x - at.x, now.y - at.y);
+    @Override
+    protected int largestZoom() {
+        if (image == null)
+            return ZoomSteps.largest();
+        return ZoomSteps.largest(image.getWidth() / pixelsPerPoint, image.getHeight() / pixelsPerPoint);
+    }
+
+    @Override
+    protected Point2D contentAt(Point p) {
+        return toPoints(p);
+    }
+
+    @Override
+    protected Point pointOf(Point2D content) {
+        return toComponentPoint(content);
     }
 
     /**
@@ -796,7 +711,8 @@ public class AreaCanvas extends JComponent implements Scrollable {
 
     @Override
     public Dimension getPreferredSize() {
-        if (displayWidth <= 0 || image == null)
+        int displayWidth = displayWidth();
+        if (displayWidth <= 0)
             return super.getPreferredSize();
         return new Dimension(displayWidth,
                 (int) Math.round(displayWidth * (double) image.getHeight() / image.getWidth()));
@@ -823,12 +739,12 @@ public class AreaCanvas extends JComponent implements Scrollable {
      */
     @Override
     public boolean getScrollableTracksViewportWidth() {
-        return displayWidth <= 0 || (getParent() instanceof JViewport v && v.getWidth() >= getPreferredSize().width);
+        return displayWidth() <= 0 || (getParent() instanceof JViewport v && v.getWidth() >= getPreferredSize().width);
     }
 
     @Override
     public boolean getScrollableTracksViewportHeight() {
-        return displayWidth <= 0 || (getParent() instanceof JViewport v && v.getHeight() >= getPreferredSize().height);
+        return displayWidth() <= 0 || (getParent() instanceof JViewport v && v.getHeight() >= getPreferredSize().height);
     }
 
     private double offsetX() {

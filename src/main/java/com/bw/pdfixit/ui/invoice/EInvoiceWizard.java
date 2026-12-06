@@ -2,6 +2,7 @@ package com.bw.pdfixit.ui.invoice;
 
 import com.bw.pdfixit.I18n;
 import com.bw.pdfixit.invoice.InvoiceData;
+import com.bw.pdfixit.invoice.Party;
 import com.bw.pdfixit.ui.wizard.Wizard;
 import com.bw.pdfixit.ui.wizard.WizardHost;
 
@@ -40,5 +41,12 @@ public final class EInvoiceWizard implements Wizard {
      */
     public void start(WizardHost host, InvoiceData data, String name) {
         new InvoiceWizardSession(host, data, name).run(host.window());
+    }
+
+    /**
+     * Starts a new invoice to the buyer.
+     */
+    public void start(WizardHost host, Party buyer) {
+        new InvoiceWizardSession(host, buyer).run(host.window());
     }
 }

@@ -20,8 +20,6 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Window;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
@@ -88,12 +86,7 @@ final class CropDialog extends JDialog {
         });
         setFrame(frame);
         // The picture is as big as the window allows.
-        canvas.addComponentListener(new ComponentAdapter() {
-            @Override
-            public void componentResized(ComponentEvent e) {
-                fitPicture();
-            }
-        });
+        canvas.setFitMargin(MARGIN);
 
         JPanel root = new JPanel(new BorderLayout(8, 8));
         root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
@@ -151,12 +144,6 @@ final class CropDialog extends JDialog {
             frame = inside;
         canvas.setAreas(List.of(new ViewArea(frame)));
         canvas.select(0);
-    }
-
-    private void fitPicture() {
-        double scale = Math.min((double) (canvas.getWidth() - 2 * MARGIN) / whole.width,
-                (double) (canvas.getHeight() - 2 * MARGIN) / whole.height);
-        canvas.setDisplayWidth(Math.max(1, (int) (whole.width * scale)));
     }
 
     /**

@@ -37,7 +37,7 @@ import com.bw.pdfixit.ui.HelpDialog;
 import com.bw.pdfixit.ui.RevealPasswordField;
 import com.bw.pdfixit.ui.RoundSvgButton;
 import com.bw.pdfixit.ui.ViewArea;
-import com.bw.pdfixit.ui.ZoomSteps;
+import com.bw.pdfixit.ui.ZoomBar;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -171,19 +171,7 @@ public final class LayoutEditorDialog extends JDialog {
     private final JComboBox<Layout.Form> envelopeForm = new JComboBox<>(Layout.Form.values());
     private final JToggleButton page1 = new JToggleButton(I18n.t("layoutEditor.page1"), true);
     private final JToggleButton following = new JToggleButton(I18n.t("layoutEditor.following"));
-    private final JButton zoomFitButton = new JButton(I18n.t("zoom.fit"));
-    private final JButton zoomOutButton = new JButton("\u2212");
-    private final JButton zoomInButton = new JButton("+");
-    private final JLabel zoomLabel = new JLabel("400 %", SwingConstants.CENTER);
-    /**
-     * The zoom in percent, 0 if the page is fitted to the window.
-     */
-    private int zoom;
-    /**
-     * The size of the shown page in points (A4 until the first image is there).
-     */
-    private double pageWidth = 595;
-    private double pageHeight = 842;
+    private final ZoomBar zoomBar = new ZoomBar(canvas, false);
 
     /**
      * What the canvas shows now, parallel to its areas.
@@ -644,22 +632,15 @@ public final class LayoutEditorDialog extends JDialog {
         bar.add(following);
         bar.addSeparator();
         // The zoom like in the redaction dialog: fit the page to the window, or a step. Ctrl and the mouse wheel zoom
-        // too.
-        zoomFitButton.setToolTipText(I18n.t("zoom.fit.tip"));
-        zoomFitButton.addActionListener(e -> setZoom(0, null));
-        zoomOutButton.setToolTipText(I18n.t("zoom.out.tip"));
-        zoomOutButton.addActionListener(e -> setZoom(nextZoom(false), null));
-        zoomInButton.setToolTipText(I18n.t("zoom.in.tip"));
-        zoomInButton.addActionListener(e -> setZoom(nextZoom(true), null));
-        // Always as wide as the longest text: the other controls of the bar stay where they are.
-        zoomLabel.setPreferredSize(zoomLabel.getPreferredSize());
-        zoomLabel.setMinimumSize(zoomLabel.getPreferredSize());
-        zoomLabel.setMaximumSize(zoomLabel.getPreferredSize());
-        bar.add(zoomFitButton);
-        bar.add(zoomOutButton);
-        bar.add(zoomLabel);
-        bar.add(zoomInButton);
-        updateZoom();
+        // too, see ZoomView.
+        zoomBar.addTo(bar);
+        canvas.addPropertyChangeListener("zoom", e -> {
+            updateRulers();
+            // A sharper picture is rendered if the zoom needs it, the one we have is scaled until it is there. The
+            // timer waits for the next turns of the wheel.
+            if (neededDpi() > canvas.getPixelsPerPoint() * 72 + 0.5)
+                previewTimer.restart();
+        });
         bar.addSeparator();
         sample.setToolTipText(type.text("layoutEditor.sample.tip"));
         sample.addActionListener(e -> {
@@ -712,30 +693,12 @@ public final class LayoutEditorDialog extends JDialog {
         bar.add(reset);
         bar.add(Box.createHorizontalGlue());
         center.add(bar, BorderLayout.NORTH);
-        // The wheel scrolls, with Ctrl it zooms around the mouse, like in the redaction dialog.
-        canvasScroll.setWheelScrollingEnabled(false);
-        canvasScroll.addMouseWheelListener(e -> {
-            if (e.isControlDown()) {
-                // Touchpads send small parts of a step, too.
-                if (e.getWheelRotation() == 0 || canvas.getPageBounds() == null)
-                    return;
-                int target = nextZoom(e.getWheelRotation() < 0);
-                if (target != zoom)
-                    setZoom(target, SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), canvasScroll.getViewport()));
-            } else {
-                JScrollBar scrollBar = e.isShiftDown() ? canvasScroll.getHorizontalScrollBar()
-                        : canvasScroll.getVerticalScrollBar();
-                scrollBar.setValue(scrollBar.getValue() + e.getUnitsToScroll() * 24);
-            }
-        });
         canvasScroll.setColumnHeaderView(upperRuler);
         canvasScroll.setRowHeaderView(leftRuler);
         canvas.addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
                 updateRulers();
-                // The fitted page changes with the window: so does the percent that is shown.
-                updateZoom();
             }
         });
         center.add(canvasScroll, BorderLayout.CENTER);
@@ -789,63 +752,11 @@ public final class LayoutEditorDialog extends JDialog {
         leftRuler.repaint();
     }
 
-    // ---------------------------------------------------------------------------------------------- zoom
-
-    /**
-     * The zoom that is shown now in percent: the zoom, or what the fitted page is.
-     */
-    private int currentZoom() {
-        return zoom > 0 ? zoom : (int) Math.round(canvas.getScale() * canvas.getPixelsPerPoint() * 100);
-    }
-
-    /**
-     * The next zoom step, see {@link ZoomSteps}.
-     *
-     * @param bigger True for the next bigger, false for the next smaller step.
-     * @return The zoom in percent, the one that is shown now if there is no such step.
-     */
-    private int nextZoom(boolean bigger) {
-        return ZoomSteps.next(zoom, currentZoom(), ZoomSteps.largest(pageWidth, pageHeight), bigger);
-    }
-
-    /**
-     * Zooms the page. The point of the page that is below the given point stays below it.
-     *
-     * @param percent The zoom in percent, 0 to fit the page to the window.
-     * @param anchor  A point in the coordinates of the viewport, null for its center.
-     */
-    private void setZoom(int percent, Point anchor) {
-        zoom = percent;
-        canvas.setDisplayWidth(displayWidth(), anchor);
-        updateRulers();
-        updateZoom();
-        // A sharper picture is rendered if the zoom needs it, the one we have is scaled until it is there. The timer
-        // waits for the next turns of the wheel.
-        if (neededDpi() > canvas.getPixelsPerPoint() * 72 + 0.5)
-            previewTimer.restart();
-    }
-
-    /**
-     * The width of the page on the screen in pixels, 0 if it is fitted to the window.
-     */
-    private int displayWidth() {
-        return (int) Math.round(pageWidth * zoom / 100.0);
-    }
-
     /**
      * The resolution of the page image for the zoom.
      */
     private double neededDpi() {
-        return Math.max(DPI, 72.0 * zoom / 100.0);
-    }
-
-    private void updateZoom() {
-        boolean hasPage = canvas.getPageBounds() != null;
-        zoomLabel.setText(hasPage ? currentZoom() + " %" : " ");
-        zoomLabel.setToolTipText(hasPage && zoom == 0 ? I18n.t("zoom.fitted", currentZoom()) : null);
-        zoomFitButton.setEnabled(hasPage && zoom != 0);
-        zoomOutButton.setEnabled(hasPage && nextZoom(false) != zoom);
-        zoomInButton.setEnabled(hasPage && nextZoom(true) != zoom);
+        return Math.max(DPI, 72.0 * canvas.getZoom() / 100.0);
     }
 
     private static GridBagConstraints constraints() {
@@ -2580,13 +2491,9 @@ public final class LayoutEditorDialog extends JDialog {
                             I18n.t("layoutEditor.previewFailed", String.valueOf(e.getCause() != null ? e.getCause().getMessage() : e.getMessage())), null));
                     return;
                 }
+                // The zoom stays, also if the page has another size than the one before.
                 canvas.setImage(r.image(), dpi / 72.0);
-                pageWidth = r.image().getWidth() / (dpi / 72.0);
-                pageHeight = r.image().getHeight() / (dpi / 72.0);
-                // The zoom stays if the page has another size than the one before.
-                canvas.setDisplayWidth(displayWidth());
                 updateRulers();
-                updateZoom();
                 placements = r.placements();
                 pictures = r.pictures();
                 showPictureInfo();

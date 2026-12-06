@@ -8,27 +8,41 @@ import com.bw.pdfixit.invoice.InvoiceStatus;
 import com.bw.pdfixit.invoice.InvoiceStatus.State;
 import com.bw.pdfixit.ui.invoicelist.InvoiceTable;
 
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
+import javax.swing.JTextField;
+import javax.swing.KeyStroke;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * The invoices of the business: a table with their status, filters for the year and the status, the sums, and the
- * actions on the selected invoice (payments, cancellation).
+ * The invoices of the business: a table with their status; above it the search, the filters for the year and the
+ * status, and the actions on the selected invoice, which the menu of a row has, too; below it the sums.
  */
 final class InvoicesView extends JPanel {
 
@@ -36,11 +50,11 @@ final class InvoicesView extends JPanel {
      * The choices of the status filter, in the order of the list.
      */
     enum Show {
-        ALL, OPEN, OVERDUE, REMIND, PAID, CANCELLED;
+        ALL, OPEN, OVERDUE, REMIND, PAID, CANCELLED, RECURRING;
 
         boolean accepts(InvoiceStatus s) {
             return switch (this) {
-                case ALL -> true;
+                case ALL, RECURRING -> true;
                 case OPEN -> s != null && s.state().isOpen();
                 case OVERDUE -> s != null && s.state() == State.OVERDUE;
                 case REMIND -> s != null && s.remind();
@@ -51,22 +65,48 @@ final class InvoicesView extends JPanel {
 
         @Override
         public String toString() {
-            return I18n.t("manager.show." + name().toLowerCase());
+            return I18n.t("manager.show." + name().toLowerCase(Locale.ROOT));
         }
     }
 
     private final InvoiceManagerWindow window;
     private final InvoiceTable table;
+    private final JTextField search = new JTextField(16);
     private final JComboBox<String> year = new JComboBox<>();
     private final JComboBox<Show> show = new JComboBox<>(Show.values());
-    private final JButton payments = new JButton(I18n.t("manager.payments"));
-    private final JButton remind = new JButton(I18n.t("manager.remind"));
-    private final JButton cancel = new JButton(I18n.t("manager.cancelInvoice"));
+    private final Action paid = action("manager.markPaid", InvoiceManagerWindow::markPaid);
+    private final Action payments = action("manager.payments", PaymentsDialog::show);
+    private final Action remind = action("manager.remind", InvoiceManagerWindow::remind);
+    private final Action email = action("manager.email", InvoiceManagerWindow::email);
+    private final Action showFile = action("manager.showInFolder", (w, i) -> w.showInFolder(i.files().get(0)));
+    private final Action copy = action("manager.copyInvoice", InvoiceManagerWindow::copyInvoice);
+    private final Action repeat = action("manager.repeat", InvoiceManagerWindow::repeat);
+    private final Action cancel = action("manager.cancelInvoice", InvoiceManagerWindow::cancelInvoice);
     private final JLabel totals = new JLabel(" ");
     private final JLabel unreadable = new JLabel();
     private List<InvoiceFiles> invoices = List.of();
     private Map<Path, InvoiceStatus> statuses = Map.of();
     private boolean filling;
+
+    /**
+     * An action on the selected invoice.
+     */
+    private interface InvoiceAction {
+        void run(InvoiceManagerWindow window, InvoiceFiles invoice);
+    }
+
+    private Action action(String key, InvoiceAction run) {
+        Action a = new AbstractAction(I18n.t(key)) {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                InvoiceFiles i = table.selectedInvoice();
+                if (i != null && isEnabled())
+                    run.run(window, i);
+            }
+        };
+        a.putValue(Action.SHORT_DESCRIPTION, I18n.t(key + ".tip"));
+        return a;
+    }
 
     InvoicesView(InvoiceManagerWindow window) {
         super(new BorderLayout(0, 8));
@@ -76,49 +116,82 @@ final class InvoicesView extends JPanel {
                 InvoiceTable.CUSTOMER, InvoiceTable.GROSS, InvoiceTable.OPEN, InvoiceTable.STATUS,
                 InvoiceTable.REMINDER, InvoiceTable.CURRENCY, InvoiceTable.TYPE, InvoiceTable.FILES, InvoiceTable.NOTE);
         table.setColumnName(InvoiceTable.BUYER, I18n.t("manager.col.customer"));
+        table.addMenuItems(new JMenuItem(paid), new JMenuItem(payments), new JMenuItem(remind), new JMenuItem(email),
+                new JMenuItem(showFile), new JMenuItem(copy), new JMenuItem(repeat), new JMenuItem(cancel));
 
-        JButton refresh = new JButton(I18n.t("manager.refresh"));
-        refresh.addActionListener(e -> window.reloadInvoices());
-        JButton folder = new JButton(I18n.t("manager.openFolder"));
-        folder.addActionListener(e -> window.openInvoicesFolder());
+        search.putClientProperty("JTextField.placeholderText", I18n.t("manager.search"));
+        search.putClientProperty("JTextField.showClearButton", true);
+        search.setToolTipText(I18n.t("manager.search.tip"));
+        search.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                showFiltered();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                showFiltered();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                showFiltered();
+            }
+        });
         year.addActionListener(e -> {
             if (!filling)
                 showFiltered();
         });
         show.addActionListener(e -> showFiltered());
-        payments.setToolTipText(I18n.t("manager.payments.tip"));
-        payments.addActionListener(e -> {
-            InvoiceFiles i = table.selectedInvoice();
-            if (i != null && statuses.containsKey(i.data().file()))
-                PaymentsDialog.show(window, i);
-        });
-        remind.setToolTipText(I18n.t("manager.remind.tip"));
-        remind.addActionListener(e -> {
-            InvoiceFiles i = table.selectedInvoice();
-            if (i != null)
-                window.remind(i);
-        });
-        cancel.setToolTipText(I18n.t("manager.cancelInvoice.tip"));
-        cancel.addActionListener(e -> {
-            InvoiceFiles i = table.selectedInvoice();
-            if (i != null)
-                window.cancelInvoice(i);
-        });
-        table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting())
-                updateActions();
-        });
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
-        top.add(refresh);
-        top.add(folder);
-        top.add(new JLabel("   " + I18n.t("manager.year")));
-        top.add(year);
-        top.add(new JLabel("   " + I18n.t("manager.show")));
-        top.add(show);
-        top.add(new JLabel("   "));
-        top.add(payments);
-        top.add(remind);
-        top.add(cancel);
+        JButton folder = new JButton(I18n.t("manager.openFolder"));
+        folder.addActionListener(e -> window.openInvoicesFolder());
+        JButton export = new JButton(I18n.t("manager.export") + " ▾");
+        export.setToolTipText(I18n.t("manager.export.tip"));
+        JPopupMenu exportMenu = new JPopupMenu();
+        JMenuItem exportInvoices = new JMenuItem(I18n.t("manager.export.invoices"));
+        exportInvoices.addActionListener(e -> window.exportInvoices(table.shown(), statuses));
+        JMenuItem exportPayments = new JMenuItem(I18n.t("manager.export.payments"));
+        exportPayments.addActionListener(e -> window.exportPayments());
+        exportMenu.add(exportInvoices);
+        exportMenu.add(exportPayments);
+        export.addActionListener(e -> exportMenu.show(export, 0, export.getHeight()));
+        JButton bank = new JButton(I18n.t("manager.bank"));
+        bank.setToolTipText(I18n.t("manager.bank.tip"));
+        bank.addActionListener(e -> window.importBankStatement());
+
+        JButton more = new JButton(I18n.t("manager.more") + " ▾");
+        JPopupMenu moreMenu = new JPopupMenu();
+        for (Action a : new Action[]{email, showFile, copy, repeat, cancel})
+            moreMenu.add(new JMenuItem(a));
+        more.addActionListener(e -> moreMenu.show(more, 0, more.getHeight()));
+
+        JPanel filters = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
+        filters.add(search);
+        filters.add(new JLabel("  " + I18n.t("manager.year")));
+        filters.add(year);
+        filters.add(new JLabel("  " + I18n.t("manager.show")));
+        filters.add(show);
+        JPanel files = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
+        files.add(export);
+        files.add(folder);
+        JPanel first = new JPanel(new BorderLayout());
+        first.add(filters, BorderLayout.CENTER);
+        first.add(files, BorderLayout.EAST);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
+        actions.add(new JButton(paid));
+        actions.add(new JButton(payments));
+        actions.add(new JButton(remind));
+        actions.add(more);
+        JPanel money = new JPanel(new FlowLayout(FlowLayout.TRAILING, 6, 0));
+        money.add(bank);
+        JPanel second = new JPanel(new BorderLayout());
+        second.add(actions, BorderLayout.CENTER);
+        second.add(money, BorderLayout.EAST);
+
+        JPanel top = new JPanel(new GridLayout(2, 1, 0, 6));
+        top.add(first);
+        top.add(second);
         add(top, BorderLayout.NORTH);
 
         add(new JScrollPane(table), BorderLayout.CENTER);
@@ -127,6 +200,27 @@ final class InvoicesView extends JPanel {
         bottom.add(totals, BorderLayout.CENTER);
         bottom.add(unreadable, BorderLayout.EAST);
         add(bottom, BorderLayout.SOUTH);
+
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting())
+                updateActions();
+        });
+        getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_F,
+                InputEvent.CTRL_DOWN_MASK), "search");
+        getActionMap().put("search", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (isShowing())
+                    search.requestFocusInWindow();
+            }
+        });
+        search.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "clearSearch");
+        search.getActionMap().put("clearSearch", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                search.setText("");
+            }
+        });
         updateActions();
     }
 
@@ -166,12 +260,13 @@ final class InvoicesView extends JPanel {
     }
 
     /**
-     * Shows the invoices of a status, of all years; e.g. from the overview.
+     * Shows the invoices of a status, of all years and without search; e.g. from the overview.
      */
     void show(Show what) {
         filling = true;
         try {
             year.setSelectedIndex(year.getItemCount() > 0 ? 0 : -1);
+            search.setText("");
         } finally {
             filling = false;
         }
@@ -179,15 +274,28 @@ final class InvoicesView extends JPanel {
         showFiltered();
     }
 
+    /**
+     * Shows one invoice: the search for its number, all years and states.
+     */
+    void showInvoice(String number) {
+        show(Show.ALL);
+        search.setText(number);
+    }
+
     private void showFiltered() {
+        if (filling)
+            return;
         List<InvoiceFiles> shown = new ArrayList<>();
         int index = year.getSelectedIndex();
         String y = index <= 0 ? null : (String) year.getSelectedItem();
         Show what = (Show) show.getSelectedItem();
+        String text = search.getText().trim().toLowerCase(Locale.ROOT);
         for (InvoiceFiles i : invoices) {
             LocalDate date = i.data().issueDate();
             if ((y == null || (date != null && String.valueOf(date.getYear()).equals(y)))
-                    && (what == null || what.accepts(statuses.get(i.data().file()))))
+                    && (what == null || what.accepts(statuses.get(i.data().file())))
+                    && (what != Show.RECURRING || window.isRecurring(i.data()))
+                    && matches(i, text))
                 shown.add(i);
         }
         table.setInvoices(shown);
@@ -196,15 +304,44 @@ final class InvoicesView extends JPanel {
     }
 
     /**
-     * Payments for an invoice with a status; a reminder for an overdue one; cancel for an invoice that isn't a credit
-     * note and isn't cancelled.
+     * True if the invoice has the text in its number, customer, customer number, file name or gross amount (as shown or
+     * with a decimal point).
+     */
+    private static boolean matches(InvoiceFiles i, String text) {
+        if (text.isEmpty())
+            return true;
+        InvoiceEntry e = i.data();
+        List<String> values = new ArrayList<>();
+        values.add(e.number());
+        values.add(e.buyer());
+        values.add(e.buyerId());
+        values.add(i.files().get(0).getFileName().toString());
+        if (e.gross() != null) {
+            values.add(e.gross().toPlainString());
+            values.add(InvoiceTable.amountFormat().format(e.gross()));
+        }
+        for (String v : values)
+            if (v != null && v.toLowerCase(Locale.ROOT).contains(text))
+                return true;
+        return false;
+    }
+
+    /**
+     * Payments for an invoice with a status; paid for one with an open amount; a reminder for an overdue one; cancel,
+     * copy and repeat for an invoice that isn't a credit note and isn't cancelled.
      */
     private void updateActions() {
         InvoiceFiles i = table.selectedInvoice();
         InvoiceStatus s = i == null ? null : statuses.get(i.data().file());
+        boolean invoice = s != null && s.state() != State.CREDIT_NOTE && s.state() != State.CANCELLED;
+        paid.setEnabled(s != null && s.state().isOpen() && s.open().signum() > 0);
         payments.setEnabled(s != null);
         remind.setEnabled(s != null && s.state() == State.OVERDUE);
-        cancel.setEnabled(s != null && s.state() != State.CREDIT_NOTE && s.state() != State.CANCELLED);
+        email.setEnabled(i != null && i.data().isReadable());
+        showFile.setEnabled(i != null);
+        copy.setEnabled(i != null && i.data().isReadable() && !i.data().isCreditNote());
+        repeat.setEnabled(invoice);
+        cancel.setEnabled(invoice);
     }
 
     /**

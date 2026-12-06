@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
@@ -25,15 +26,19 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * A business whose documents are kept in one folder.
@@ -43,10 +48,12 @@ import java.util.regex.Pattern;
  * contacts.json   the address book, in the same format
  * ledger.json     the payments, see {@link Ledger}
  * invoices/2026/  the issued invoices, never changed: per invoice the PDF, also the XML or a folder with attachments
- * letters/        the letters
+ * letters/2026/   the letters, also the payment reminders
+ * received/2026/  the received invoices, as they came
  * templates/      the templates of the business
  * .lock           while the business is open in a program
- * .invoice-cache.json  what was read from the invoices, see {@link InvoiceCache}
+ * .invoice-cache.json   what was read from the invoices, see {@link InvoiceCache}
+ * .received-cache.json  the same for the received invoices
  * </pre>
  * The invoices are the truth: what can be read from them (numbers, amounts, buyers) isn't stored again, only kept in
  * the cache.
@@ -58,6 +65,7 @@ public final class Business {
     public static final String LEDGER_FILE = "ledger.json";
     public static final String LOCK_FILE = ".lock";
     public static final String CACHE_FILE = ".invoice-cache.json";
+    public static final String RECEIVED_CACHE_FILE = ".received-cache.json";
     public static final int DEFAULT_PAYMENT_DAYS = 14;
     public static final String DEFAULT_INVOICE_PATTERN = "RE-{YYYY}-{NNNN}";
     public static final String DEFAULT_CUSTOMER_PATTERN = "K-{NNNN}";
@@ -98,6 +106,26 @@ public final class Business {
      * {@link ReminderLevel#defaults()}.
      */
     public List<ReminderLevel> reminderLevels = ReminderLevel.defaults();
+    /**
+     * The interest on overdue amounts, percent per year, for {@code {interest}} in payment reminders. Null if the
+     * business charges none.
+     */
+    public BigDecimal interestRate;
+
+    /**
+     * An invoice that is written again and again, e.g. every month.
+     *
+     * @param invoice The number of the invoice the next one is copied from.
+     * @param months  The months between two invoices.
+     * @param next    When the next one is due.
+     */
+    public record Recurring(String invoice, int months, LocalDate next) {
+    }
+
+    /**
+     * The invoices that are written again and again.
+     */
+    public final List<Recurring> recurring = new ArrayList<>();
 
     /**
      * A business in this folder. Nothing is read or written, see {@link #open} and {@link #create}.
@@ -150,6 +178,13 @@ public final class Business {
     }
 
     /**
+     * The invoices the business received.
+     */
+    public Path receivedFolder() {
+        return folder.resolve("received");
+    }
+
+    /**
      * Where an invoice is stored: in the folder of the year of its date, named after its number.
      * Characters that can't be in a file name are replaced by "_".
      */
@@ -189,12 +224,23 @@ public final class Business {
         for (JsonNode l : root.path("reminderLevels")) {
             String subject = text(l.get("subject"));
             String text = l.hasNonNull("text") ? l.get("text").asText() : null;
+            BigDecimal fee = decimal(text(l.get("fee")));
             if (subject != null && text != null)
                 levels.add(new ReminderLevel(Math.max(0, l.path("days").asInt(14)),
-                        Math.max(0, l.path("deadlineDays").asInt(7)), subject, text));
+                        Math.max(0, l.path("deadlineDays").asInt(7)),
+                        fee == null || fee.signum() < 0 ? BigDecimal.ZERO : fee, subject, text));
         }
         if (!levels.isEmpty())
             m.reminderLevels = List.copyOf(levels);
+        BigDecimal rate = decimal(text(root.get("interestRate")));
+        m.interestRate = rate == null || rate.signum() <= 0 ? null : rate;
+        for (JsonNode r : root.path("recurring")) {
+            String invoice = text(r.get("invoice"));
+            int months = r.path("months").asInt(0);
+            LocalDate next = date(text(r.get("next")));
+            if (invoice != null && months > 0 && next != null)
+                m.recurring.add(new Recurring(invoice, months, next));
+        }
         JsonNode invoices = root.path("invoiceNumbers");
         String pattern = text(invoices.get("pattern"));
         if (isValidPattern(pattern))
@@ -213,6 +259,22 @@ public final class Business {
 
     private static String text(JsonNode n) {
         return n == null || !n.isTextual() || n.asText().isBlank() ? null : n.asText().trim();
+    }
+
+    private static BigDecimal decimal(String s) {
+        try {
+            return s == null ? null : new BigDecimal(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static LocalDate date(String s) {
+        try {
+            return s == null ? null : LocalDate.parse(s);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 
     /**
@@ -236,8 +298,21 @@ public final class Business {
             ObjectNode n = levels.addObject();
             n.put("days", l.days());
             n.put("deadlineDays", l.deadlineDays());
+            if (l.fee().signum() > 0)
+                n.put("fee", l.fee().toPlainString());
             n.put("subject", l.subject());
             n.put("text", l.text());
+        }
+        if (interestRate == null)
+            root.remove("interestRate");
+        else
+            root.put("interestRate", interestRate.toPlainString());
+        ArrayNode repeated = root.putArray("recurring");
+        for (Recurring r : recurring) {
+            ObjectNode n = repeated.addObject();
+            n.put("invoice", r.invoice());
+            n.put("months", r.months());
+            n.put("next", r.next().toString());
         }
         ObjectNode invoices = root.putObject("invoiceNumbers");
         invoices.put("pattern", invoicePattern);
@@ -263,6 +338,7 @@ public final class Business {
         Files.createDirectories(invoicesFolder());
         Files.createDirectories(lettersFolder());
         Files.createDirectories(templatesFolder());
+        Files.createDirectories(receivedFolder());
         save();
         Party seller = identity.copy();
         seller.asSeller = true;
@@ -280,9 +356,19 @@ public final class Business {
      * Only files that are new or changed since the last time are read, the others come from the cache.
      */
     public synchronized List<InvoiceFiles> readInvoices() throws IOException {
-        Path folder = invoicesFolder();
+        return read(invoicesFolder(), folder().resolve(CACHE_FILE));
+    }
+
+    /**
+     * The received invoices, as {@link #readInvoices()} reads the issued ones.
+     */
+    public synchronized List<InvoiceFiles> readReceived() throws IOException {
+        return read(receivedFolder(), folder().resolve(RECEIVED_CACHE_FILE));
+    }
+
+    private static List<InvoiceFiles> read(Path folder, Path cacheFile) throws IOException {
         Map<Path, InvoiceEntry> read = new LinkedHashMap<>();
-        InvoiceCache cache = InvoiceCache.load(folder().resolve(CACHE_FILE));
+        InvoiceCache cache = InvoiceCache.load(cacheFile);
         InvoiceCache next = new InvoiceCache();
         boolean changed = false;
         if (Files.isDirectory(folder))
@@ -306,7 +392,7 @@ public final class Business {
                 read.put(file, entry);
             }
         if (changed || next.size() != cache.size())
-            next.save(folder().resolve(CACHE_FILE));
+            next.save(cacheFile);
         return InvoiceFiles.group(folder, read, true);
     }
 
@@ -380,6 +466,134 @@ public final class Business {
             lastSeller = invoice.seller();
         save();
         return file;
+    }
+
+    /**
+     * Copies a received invoice into the folder of the year of its date, named after the seller and the number; the
+     * file stays as it is. The caller checks before that it is an e-invoice, see {@link InvoiceScan#read}.
+     *
+     * @return The copy.
+     * @throws FileAlreadyExistsException If the invoice is there already.
+     */
+    public Path storeReceived(Path source, InvoiceEntry invoice) throws IOException {
+        LocalDate date = invoice.issueDate() == null ? LocalDate.now() : invoice.issueDate();
+        String name = source.getFileName().toString();
+        int dot = name.lastIndexOf('.');
+        String extension = dot < 0 ? "" : name.substring(dot).toLowerCase(Locale.ROOT);
+        String base = (invoice.seller() == null ? "" : invoice.seller() + " ")
+                + (invoice.number() == null ? name.substring(0, dot < 0 ? name.length() : dot) : invoice.number());
+        Path file = receivedFolder().resolve(String.valueOf(date.getYear()))
+                .resolve(InvoiceFiles.fileName(base.trim()) + extension);
+        if (Files.exists(file))
+            throw new FileAlreadyExistsException(file.toString());
+        Files.createDirectories(file.getParent());
+        Files.copy(source, file);
+        return file;
+    }
+
+    /**
+     * Stores a letter in the folder of the year of its date. If the name is taken, a number is added, e.g.
+     * "name (2).pdf".
+     *
+     * @param name The name without ".pdf".
+     * @return The file.
+     */
+    public Path storeLetter(byte[] pdf, String name, LocalDate date) throws IOException {
+        Path folder = lettersFolder().resolve(String.valueOf(date.getYear()));
+        Files.createDirectories(folder);
+        String base = InvoiceFiles.fileName(name);
+        Path file = folder.resolve(base + ".pdf");
+        for (int i = 2; Files.exists(file); ++i)
+            file = folder.resolve(base + " (" + i + ").pdf");
+        SafeFile.write(file, os -> os.write(pdf));
+        return file;
+    }
+
+    /**
+     * The PDF files in the letter folder and its subfolders, sorted by path.
+     */
+    public List<Path> letterFiles() throws IOException {
+        List<Path> result = new ArrayList<>();
+        if (Files.isDirectory(lettersFolder()))
+            for (Path f : allFiles(lettersFolder()))
+                if (f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".pdf"))
+                    result.add(f);
+        return result;
+    }
+
+    /**
+     * Writes all files of the business into a ZIP file, with the folder of the business as top folder. The lock and
+     * the caches are left out.
+     */
+    public void backup(Path zip) throws IOException {
+        Path base = folder.getFileName() == null ? Path.of("business") : folder.getFileName();
+        SafeFile.write(zip, os -> {
+            try (ZipOutputStream out = new ZipOutputStream(os)) {
+                for (Path f : allFiles(folder)) {
+                    if (f.equals(zip.toAbsolutePath().normalize()))
+                        continue;
+                    String entry = base.resolve(folder.relativize(f)).toString().replace('\\', '/');
+                    ZipEntry e = new ZipEntry(entry);
+                    e.setLastModifiedTime(Files.getLastModifiedTime(f));
+                    out.putNextEntry(e);
+                    Files.copy(f, out);
+                    out.closeEntry();
+                }
+            }
+        });
+    }
+
+    /**
+     * A value that changes when a file of the business is added, removed or changed (the lock and the caches don't
+     * count): another program may have stored an invoice, a payment or a letter.
+     */
+    public long signature() {
+        long value = 17;
+        try {
+            for (Path f : allFiles(folder)) {
+                BasicFileAttributes attrs = Files.readAttributes(f, BasicFileAttributes.class);
+                value = 31 * (31 * (31 * value + f.hashCode()) + attrs.size()) + attrs.lastModifiedTime().toMillis();
+            }
+        } catch (IOException e) {
+            Log.debug("Signature of %s: %s", folder, e.getMessage());
+        }
+        return value;
+    }
+
+    /**
+     * Notes that the next invoice of a recurring one was written: it is due again after its months.
+     */
+    public void recurringWritten(String invoice) {
+        for (int i = 0; i < recurring.size(); ++i) {
+            Recurring r = recurring.get(i);
+            if (r.invoice().equals(invoice)) {
+                LocalDate next = r.next();
+                LocalDate today = LocalDate.now();
+                do
+                    next = next.plusMonths(r.months());
+                while (!next.isAfter(today));
+                recurring.set(i, new Recurring(r.invoice(), r.months(), next));
+            }
+        }
+    }
+
+    /**
+     * The invoice is written again after the months, the first time on the date; 0 months: no more.
+     */
+    public void setRecurring(String invoice, int months, LocalDate next) {
+        recurring.removeIf(r -> r.invoice().equals(invoice));
+        if (months > 0)
+            recurring.add(new Recurring(invoice, months, next));
+    }
+
+    /**
+     * The recurring invoice of that number, null if it isn't one.
+     */
+    public Recurring recurringOf(String invoice) {
+        for (Recurring r : recurring)
+            if (r.invoice().equals(invoice))
+                return r;
+        return null;
     }
 
     // ---------------------------------------------------------------- numbers

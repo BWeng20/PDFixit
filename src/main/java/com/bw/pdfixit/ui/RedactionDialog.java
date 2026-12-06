@@ -55,21 +55,9 @@ public final class RedactionDialog extends JDialog {
     private final JButton resetButton = new JButton(I18n.t("redact.reset"));
     private final JButton applyButton = new JButton(I18n.t("ui.redact"));
     private final JButton undoButton = new JButton(I18n.t("redact.undo"));
-    private final JButton zoomFitButton = new JButton(I18n.t("zoom.fit"));
-    private final JButton zoomOutButton = new JButton("\u2212");
-    private final JButton zoomInButton = new JButton("+");
-    private final JLabel zoomLabel = new JLabel(" ");
+    private final ZoomBar zoomBar = new ZoomBar(canvas, false);
     private final JScrollPane scroll = new JScrollPane(canvas);
 
-    /**
-     * Size of the displayed page (rotated) in points.
-     */
-    private final double pageWidth;
-    private final double pageHeight;
-    /**
-     * The zoom in percent, 0 if the page is fitted to the window.
-     */
-    private int zoom;
     /**
      * Resolution of the picture of the canvas.
      */
@@ -94,9 +82,12 @@ public final class RedactionDialog extends JDialog {
 
         // The viewer shows the page as it is displayed, i.e. rotated.
         BufferedImage image = new PDFRenderer(document).renderImageWithDPI(pageNb - 1, PREVIEW_DPI);
-        this.pageWidth = image.getWidth() * 72.0 / PREVIEW_DPI;
-        this.pageHeight = image.getHeight() * 72.0 / PREVIEW_DPI;
         canvas.setImage(image, PREVIEW_DPI / 72.0);
+        // A sharper picture is rendered if the zoom needs it, the one we have is scaled until it is there.
+        canvas.addPropertyChangeListener("zoom", e -> {
+            if (72.0 * canvas.getZoom() / 100.0 > imageDpi)
+                renderAt(72.0 * canvas.getZoom() / 100.0);
+        });
         canvas.setColor(Preferences.getInstance().getRedactionColor());
         canvas.setAntialiasing(Preferences.getInstance().isRedactionAntialiasing());
         // Not higher than the screen can show: the window has to fit (the page scrolls or is fitted).
@@ -127,7 +118,6 @@ public final class RedactionDialog extends JDialog {
 
         setContentPane(createContent());
         updateState();
-        updateZoom();
         pack();
         // All the controls must be on the screen, also on a small one.
         Dimension size = getSize();
@@ -153,46 +143,16 @@ public final class RedactionDialog extends JDialog {
         north.add(hint, BorderLayout.CENTER);
         north.add(help, BorderLayout.EAST);
 
-        // The zoom: fit the page to the window, or a step. Ctrl and the mouse wheel zoom too.
-        zoomFitButton.setToolTipText(I18n.t("zoom.fit.tip"));
-        zoomFitButton.addActionListener(e -> setZoom(0, null));
-        zoomOutButton.setToolTipText(I18n.t("zoom.out.tip"));
-        zoomOutButton.addActionListener(e -> setZoom(nextZoom(false), null));
-        zoomInButton.setToolTipText(I18n.t("zoom.in.tip"));
-        zoomInButton.addActionListener(e -> setZoom(nextZoom(true), null));
+        // The zoom: fit the page to the window, or a step. Ctrl and the mouse wheel zoom too, see ZoomView.
         Insets small = new Insets(2, 10, 2, 10);
-        zoomOutButton.setMargin(small);
-        zoomInButton.setMargin(small);
+        zoomBar.out.setMargin(small);
+        zoomBar.in.setMargin(small);
         JPanel zoomRow = new JPanel(new FlowLayout(FlowLayout.LEADING, 4, 0));
-        zoomRow.add(zoomFitButton);
-        zoomRow.add(zoomOutButton);
-        zoomRow.add(zoomInButton);
-        zoomRow.add(zoomLabel);
+        zoomBar.addTo(zoomRow);
         JPanel top = new JPanel(new BorderLayout(0, 4));
         top.add(north, BorderLayout.NORTH);
         top.add(zoomRow, BorderLayout.SOUTH);
         main.add(top, BorderLayout.NORTH);
-
-        // The wheel scrolls, with Ctrl it zooms around the mouse.
-        scroll.setWheelScrollingEnabled(false);
-        scroll.addMouseWheelListener(e -> {
-            if (e.isControlDown()) {
-                int target = nextZoom(e.getWheelRotation() < 0);
-                if (target != zoom)
-                    setZoom(target, SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), scroll.getViewport()));
-            } else {
-                JScrollBar bar = e.isShiftDown() ? scroll.getHorizontalScrollBar() : scroll.getVerticalScrollBar();
-                bar.setValue(bar.getValue() + e.getUnitsToScroll() * 24);
-            }
-        });
-        // The fitted page changes with the window: so does the percent that is shown.
-        canvas.addComponentListener(new java.awt.event.ComponentAdapter() {
-            @Override
-            public void componentResized(java.awt.event.ComponentEvent e) {
-                if (zoom == 0)
-                    updateZoom();
-            }
-        });
         main.add(scroll, BorderLayout.CENTER);
 
         JPanel south = new JPanel(new BorderLayout(0, 5));
@@ -382,49 +342,6 @@ public final class RedactionDialog extends JDialog {
         resetButton.setEnabled(!onPage.isEmpty());
         undoButton.setEnabled(!undoStack.isEmpty());
         applyButton.setEnabled(!regions.isEmpty());
-    }
-
-    // ---------------------------------------------------------------- zoom
-
-    /**
-     * The zoom that is shown now in percent: the zoom, or what the fitted page is.
-     */
-    private int currentZoom() {
-        return zoom > 0 ? zoom : (int) Math.round(canvas.getScale() * canvas.getPixelsPerPoint() * 100);
-    }
-
-    /**
-     * The next zoom step, see {@link ZoomSteps}. The page is rendered again for a zoom that needs a higher resolution
-     * than the picture has.
-     *
-     * @param bigger True for the next bigger, false for the next smaller step.
-     * @return The zoom in percent, the one that is shown now if there is no such step.
-     */
-    private int nextZoom(boolean bigger) {
-        return ZoomSteps.next(zoom, currentZoom(), ZoomSteps.largest(pageWidth, pageHeight), bigger);
-    }
-
-    /**
-     * Zooms the page. The point of the page that is below the given point stays below it.
-     *
-     * @param percent The zoom in percent, 0 to fit the page to the window.
-     * @param anchor  A point in the coordinates of the viewport, null for its center.
-     */
-    private void setZoom(int percent, Point anchor) {
-        zoom = percent;
-        canvas.setDisplayWidth((int) Math.round(pageWidth * percent / 100.0), anchor);
-        // A sharper picture is rendered if the zoom needs it, the one we have is scaled until it is there.
-        if (72.0 * percent / 100.0 > imageDpi)
-            renderAt(72.0 * percent / 100.0);
-        updateZoom();
-    }
-
-    private void updateZoom() {
-        int current = currentZoom();
-        zoomLabel.setText(zoom == 0 ? I18n.t("zoom.fitted", current) : zoom + " %");
-        zoomFitButton.setEnabled(zoom != 0);
-        zoomOutButton.setEnabled(nextZoom(false) != (zoom == 0 ? 0 : zoom));
-        zoomInButton.setEnabled(nextZoom(true) != (zoom == 0 ? 0 : zoom));
     }
 
     /**

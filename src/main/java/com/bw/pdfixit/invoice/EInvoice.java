@@ -167,7 +167,10 @@ public final class EInvoice {
         return null;
     }
 
-    private static boolean isInvoiceName(String name) {
+    /**
+     * @return True if an attached file of this name is the invoice data.
+     */
+    public static boolean isInvoiceName(String name) {
         return name != null && XML_NAMES.contains(name.toLowerCase(Locale.ROOT));
     }
 
